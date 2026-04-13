@@ -1,0 +1,129 @@
+---
+title: "Cargo orders: create and manage freight in SysCargo"
+description: "How to create and manage multi-modal cargo orders in SysCargo TMS across air, ground, rail, and maritime transport modes, with full entity field reference."
+---
+
+Cargo orders (cargas) are the central entity in SysCargo TMS. Each order captures sender and recipient details, package dimensions, pricing components, and the chosen transport modality. Both administrators and clients can create orders; admins may create on behalf of any client by supplying a `clientId`, while authenticated clients automatically own the orders they submit.
+
+## Transport modalities
+
+SysCargo TMS supports five transport modes defined in the `ViaMode` enum. Four of them have dedicated order-creation forms in the admin panel; the fifth (`multimodal`) combines legs across modes.
+
+<CardGroup cols={2}>
+  <Card title="Aérea (Air)" icon="plane" href="/features/cargo-orders">
+    Orders sent by air freight. Uses the `AddOrdenAereo` form at route `/comercializacion/ordenes/addorden-aereo`. Supports cargo types such as full load, container, and palletized goods.
+  </Card>
+  <Card title="Terrestre (Ground)" icon="truck" href="/features/cargo-orders">
+    Road transport orders. Uses the `AddOrdenTerrestre` form at `/comercializacion/ordenes/addorden-terrestre`. Includes fields for vehicle, driver, license plate, and waybill numbers.
+  </Card>
+  <Card title="Ferroviaria (Rail)" icon="train" href="/features/cargo-orders">
+    Rail freight orders. Uses `AddOrdenFerroviaria` at `/comercializacion/ordenes/addorden-ferroviaria`. Supports carta-porte generation (`/administracion/cartaporte/cartaPF`).
+  </Card>
+  <Card title="Marítima (Maritime)" icon="ship" href="/features/cargo-orders">
+    Sea freight orders. Uses `AddOrdenMaritima` at `/comercializacion/ordenes/addorden-maritima`. Includes maritime-specific fields: vessel name, BL number, manifest number, and DM number.
+  </Card>
+</CardGroup>
+
+## Carga entity fields
+
+Every cargo order is persisted as a `Carga` record. The table below covers the key fields defined in `carga.entity.ts`.
+
+| Field | Type | Description |
+|---|---|---|
+| `order_id` | `string` (unique) | Human-readable order identifier |
+| `carga_serie` | `string` (unique, nullable) | Series code assigned after processing |
+| `remitente_nombre` | `string` | Sender full name |
+| `remitente_dni` | `string` | Sender identity document number |
+| `emisor_nombre` | `string` | Issuer full name (may differ from sender) |
+| `emisor_dni` | `string` | Issuer identity document number |
+| `cant_bultos` | `number` | Number of packages/bundles |
+| `peso_total` | `number` | Total weight of the shipment |
+| `vol_bulto` | `number` | Volume per bundle |
+| `volumen` | `number` | Calculated total volume |
+| `origen` | `Origen` | Origin location (FK, eager-loaded) |
+| `destino` | `Destino` | Destination location (FK, eager-loaded) |
+| `tipo_carga` | `TipoCargaEnum` | Cargo type (see below) |
+| `via` | `ViaMode` | Transport modality enum |
+| `precio` | `number` | Final quoted price |
+| `tarifabase` | `number` | Base rate before adjustments |
+| `impuesto` | `number` | Tax component |
+| `comision` | `number` | Commission component |
+| `estado` | `CargaStatus` | Current lifecycle status |
+| `cliente` | `Client` | Owning client (FK, eager-loaded) |
+| `assignedPrestatario` | `Prestatario` (nullable) | Provider assigned after proposal acceptance |
+
+### Cargo types (`TipoCargaEnum`)
+
+```typescript
+export enum TipoCargaEnum {
+  CargaCompleta              = 'Carga Completa',
+  Contenedor                 = 'Contenedor',
+  Paletizada                 = 'Paletizada',
+  CargaAgrupadaMiscelanias   = 'Carga agrupada(miscelanias)',
+  CargaAgrupadaMedicinas     = 'Carga agrupada(Medicinas)',
+  CargaAgrupadaFerreteria    = 'Carga agrupada(Ferreteria)',
+}
+```
+
+### Transport modality values (`ViaMode`)
+
+```typescript
+export enum ViaMode {
+  MARITIMA    = 'maritima',
+  AEREA       = 'aerea',
+  TERRESTRE   = 'terrestre',
+  FERROVIARIA = 'ferroviaria',
+  MULTIMODAL  = 'multimodal',
+}
+```
+
+## Creating a cargo order from the admin panel
+
+<Steps>
+  <Step title="Navigate to new order">
+    Go to **Comercialización → Órdenes** and click **Añadir Orden de Carga** (`/comercializacion/ordenes/addordenA`). A modal dialog appears asking you to choose a transport modality.
+  </Step>
+  <Step title="Select a modality">
+    Pick one of **Aérea** or **Terrestre** from the dropdown (Ferroviaria and Marítima are available as direct routes). The router redirects to the appropriate form:
+
+    | Selection | Route |
+    |---|---|
+    | Aérea | `/comercializacion/ordenes/addorden-aereo` |
+    | Terrestre | `/comercializacion/ordenes/addorden-terrestre` |
+    | Ferroviaria | `/comercializacion/ordenes/addorden-ferroviaria` |
+    | Marítima | `/comercializacion/ordenes/addorden-maritima` |
+  </Step>
+  <Step title="Fill in sender and recipient details">
+    Enter `remitente_nombre`, `remitente_dni`, `emisor_nombre`, `emisor_dni`, and `direccion`. For maritime shipments also fill in `nombre_buque`, `bl_no`, `mfto_no`, and `dm_no`. For ground/rail shipments fill in driver and vehicle fields (`conducido_por`, `chapa_no`, `carta_porte_no`, etc.).
+  </Step>
+  <Step title="Set package and pricing details">
+    Enter `cant_bultos`, `peso_total`, `vol_bulto`, `tipo_carga`, `origen`, and `destino`. The pricing fields `tarifabase`, `impuesto`, `comision`, and `precio` are calculated or entered manually.
+  </Step>
+  <Step title="Assign to a client (admin only)">
+    Admins can supply an optional `clientId` (UUID) to create the order on behalf of an existing client. If omitted, the order is attributed to the authenticated user's own client record.
+  </Step>
+  <Step title="Submit">
+    Submit the form. The API endpoint `POST /v1/carga` is called with a `CreateCargaDto` payload. The new order is created with status `propuestas_pendientes` by default, ready for providers to submit proposals.
+  </Step>
+</Steps>
+
+<Note>
+  New orders start in `propuestas_pendientes` state (not `borrador`). The `DRAFT` status exists for manually staged orders that are not yet published for proposals.
+</Note>
+
+## Creating a cargo order from the client portal
+
+Authenticated clients can create cargo orders directly from the client portal by calling `POST /v1/carga` with their JWT. Because the endpoint reads the user from the token, clients do not need to pass `clientId`. The portal does not have modality-specific sub-routes — clients submit a single form that includes the `via` field.
+
+Clients can view their own orders at `GET /v1/carga/me` or navigate to `/comercializacion/ordenes/listrordenesCliente` in the admin panel if they have access.
+
+## API reference
+
+<CardGroup cols={2}>
+  <Card title="Cargo Orders API" icon="code" href="/api/cargo-orders">
+    Full REST endpoint reference: create, update, advance state, deliver, cancel, and reprogram.
+  </Card>
+  <Card title="Shipment Tracking" icon="magnifying-glass" href="/features/shipment-tracking">
+    Understand the 13-stage lifecycle that a cargo order moves through from draft to delivery.
+  </Card>
+</CardGroup>

@@ -1,0 +1,208 @@
+---
+title: "Shipment tracking: cargo status lifecycle reference"
+description: "How SysCargo TMS tracks cargo orders through 13 lifecycle stages from draft to delivery, including POD capture, cancellation, and rescheduling."
+---
+
+Every cargo order in SysCargo TMS moves through a well-defined set of statuses stored in the `estado` column of the `Carga` entity. The `CargaStatus` enum defines 13 values — from initial draft through in-transit stages to final delivery, with side-paths for rescheduling and cancellation. Understanding this lifecycle is essential for integrators, operations staff, and client-portal developers.
+
+## Status lifecycle overview
+
+```typescript
+export enum CargaStatus {
+  DRAFT              = 'borrador',
+  PENDING_PROPOSALS  = 'propuestas_pendientes',
+  PROPOSED           = 'propuesto',
+  PROPOSAL_ACCEPTED  = 'propuesta_aceptada',
+  ASSIGNED           = 'asignado',
+  READY_FOR_PICKUP   = 'listo_para_recoger',
+  PICKED_UP          = 'recogido',
+  IN_TRANSIT         = 'en_transito',
+  ARRIVED_HUB        = 'llegado_al_destino',
+  OUT_FOR_DELIVERY   = 'en_reparto_final',
+  DELIVERED          = 'entregado',
+  RESCHEDULED        = 'reprogramado',
+  CANCELLED          = 'cancelado',
+}
+```
+
+## Stage-by-stage reference
+
+<Steps>
+  <Step title="borrador — Draft">
+    The order has been created but not yet published for proposals. Admins can edit all fields freely at this stage. No providers can see the order until it advances.
+  </Step>
+  <Step title="propuestas_pendientes — Pending Proposals">
+    The default status when a new order is submitted via `POST /v1/carga`. The order is now visible to Prestatario (provider) users, who can submit proposals against it.
+  </Step>
+  <Step title="propuesto — Proposed">
+    At least one proposal has been received. The admin or client can review the open proposals at `/comercializacion/propuestas`.
+  </Step>
+  <Step title="propuesta_aceptada — Proposal Accepted">
+    A proposal has been accepted via `POST /v1/proposals/:id/accept`. The winning provider is linked, but formal assignment has not yet been confirmed.
+  </Step>
+  <Step title="asignado — Assigned">
+    The proposal has been confirmed (`POST /v1/proposals/:id/confirm`), and a Prestatario is now formally assigned to the order (`assignedPrestatario` field is populated).
+  </Step>
+  <Step title="listo_para_recoger — Ready for Pickup">
+    The cargo is ready at the origin location and is waiting for the provider to collect it.
+  </Step>
+  <Step title="recogido — Picked Up">
+    The provider has collected the cargo from the sender's location and custody has transferred.
+  </Step>
+  <Step title="en_transito — In Transit">
+    The shipment is actively moving between origin and destination.
+  </Step>
+  <Step title="llegado_al_destino — Arrived at Hub">
+    The cargo has arrived at the destination hub or sorting facility.
+  </Step>
+  <Step title="en_reparto_final — Out for Delivery">
+    The cargo is on the last-mile delivery vehicle heading to the recipient's address.
+  </Step>
+  <Step title="entregado — Delivered">
+    The cargo has been handed to the recipient. Proof of Delivery (POD) data is captured at this stage (see below).
+  </Step>
+</Steps>
+
+<Info>
+  **Side-path statuses** — `reprogramado` and `cancelado` can be reached from most active stages and do not follow the linear progression above. They require a mandatory `reason` field.
+</Info>
+
+## Advancing the status
+
+Use the `PATCH /v1/carga/:id/advance` endpoint (also accepts `PUT`) to move an order forward or to set a specific status.
+
+**Auto-advance (next logical state):**
+
+```http
+PATCH /v1/carga/:id/advance
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{}
+```
+
+**Force a specific status:**
+
+```http
+PATCH /v1/carga/:id/advance
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "status": "en_transito",
+  "note": "Departed from origin warehouse"
+}
+```
+
+The endpoint normalises multiple field aliases (`status` / `estado`) and delegates special statuses (`entregado`, `reprogramado`, `cancelado`) to their dedicated service methods automatically.
+
+## Proof of Delivery (POD)
+
+When an order reaches `entregado`, the delivery agent captures proof via one of two endpoints.
+
+**Multipart upload (file-based):**
+
+```http
+POST /v1/carga/:id/deliver
+Authorization: Bearer <token>
+Content-Type: multipart/form-data
+
+dni_front=<file>
+dni_back=<file>
+pod_signed=true
+signatureConfirmed=true
+```
+
+**Base64 JSON (mobile / client-portal):**
+
+```http
+POST /v1/carga/:id/deliver-base64
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "dni_front_base64": "<base64 string>",
+  "dni_back_base64":  "<base64 string>",
+  "pod_signed": true,
+  "signatureConfirmed": true
+}
+```
+
+The four POD fields stored on the `Carga` entity are:
+
+| Field | Type | Description |
+|---|---|---|
+| `pod_signed` | `boolean` | Recipient physically signed the delivery |
+| `pod_signature_confirmed` | `boolean` | Signature has been verified by staff |
+| `pod_dni_front_base64` | `text` (nullable) | Base64-encoded front of recipient ID document |
+| `pod_dni_back_base64` | `text` (nullable) | Base64-encoded back of recipient ID document |
+
+<Note>
+  The `/v1/carga/:id/advance` endpoint also handles delivery when the `Content-Type` is `multipart/form-data` and `status` equals `entregado`. This lets client integrations use a single endpoint for all transitions.
+</Note>
+
+## Cancellation
+
+Cancellation requires a non-empty `reason` string. It can be triggered via the dedicated endpoint or through the advance endpoint.
+
+```http
+POST /v1/carga/:id/cancel
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "reason": "Client requested cancellation due to address change"
+}
+```
+
+Alternatively through the advance endpoint:
+
+```http
+PATCH /v1/carga/:id/advance
+Content-Type: application/json
+
+{
+  "status": "cancelado",
+  "reason": "Client requested cancellation"
+}
+```
+
+The `reason` is stored in the `status_reason` field on the `Carga` entity.
+
+<Warning>
+  Cancellation without a `reason` returns `400 Bad Request`. The field is validated as non-empty by `CancelDto`.
+</Warning>
+
+## Rescheduling
+
+Rescheduling moves the order to `reprogramado` and records both a reason and a new target date.
+
+```http
+POST /v1/carga/:id/reprogram
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "date": "2026-05-01T09:00:00Z",
+  "reason": "Recipient unavailable — rescheduled to May 1st"
+}
+```
+
+Both `date` (ISO date string) and `reason` are required. They are stored in `status_date` and `status_reason` respectively.
+
+<Warning>
+  Calling `PATCH /v1/carga/:id/advance` with `status: "reprogramado"` also requires `date` and `reason`, or the server returns `400 Bad Request` with the message _"Reprogramación requiere date y reason"_.
+</Warning>
+
+## Tracking from the client portal
+
+Clients can track their shipments using the `/rastrear` route in the client portal (mapped to the `Rastrear` component). This public-facing view calls `GET /v1/carga/all-public` (no auth required) or the authenticated `GET /v1/carga/me` endpoint to show the current `estado` of each order.
+
+<CardGroup cols={2}>
+  <Card title="Cargo Orders" icon="box" href="/features/cargo-orders">
+    Learn how to create and manage cargo orders, including field definitions and modality-specific forms.
+  </Card>
+  <Card title="Cargo Orders API" icon="code" href="/api/cargo-orders">
+    Full REST reference for all carga endpoints including advance, deliver, cancel, and reprogram.
+  </Card>
+</CardGroup>

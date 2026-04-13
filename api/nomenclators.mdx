@@ -1,0 +1,354 @@
+---
+title: "Nomenclators API — origins, destinations, and types"
+description: "API reference for SysCargo TMS configuration resources — origins, destinations, transport types, journey types, payment types, and market types."
+---
+
+Nomenclators are the configurable lookup values that populate select lists throughout the SysCargo TMS interface: where shipments originate, where they go, what transport modes are supported, and how they are classified or paid for. All nomenclator controllers extend `BaseControllerCRUD` and expose the same five operations: list all, create, update, soft-delete, and reactivate. These endpoints are intended for **admin use only** and should be protected at the deployment level accordingly.
+
+<Warning>
+  Changes to nomenclator values affect existing cargo orders and reservations that reference them. Update or delete with care in production environments.
+</Warning>
+
+## Nomenclator types overview
+
+<CardGroup cols={3}>
+  <Card title="Origins" icon="map-pin" href="/api/nomenclators">
+    Shipment origin locations (`/v1/origen`)
+  </Card>
+  <Card title="Destinations" icon="location-dot" href="/api/nomenclators">
+    Delivery destination locations (`/v1/destino`)
+  </Card>
+  <Card title="Transport types" icon="truck" href="/api/nomenclators">
+    Vehicle/transport classifications (`/v1/tipotransporte`)
+  </Card>
+  <Card title="Journey types" icon="route" href="/api/nomenclators">
+    Trip/journey classifications (`/v1/tipoviaje`)
+  </Card>
+  <Card title="Market types" icon="store" href="/api/nomenclators">
+    Market segment classifications (`/v1/tipomercado`)
+  </Card>
+  <Card title="Payment types" icon="credit-card" href="/api/nomenclators">
+    Payment method types (`/v1/tipopago`)
+  </Card>
+</CardGroup>
+
+---
+
+## Common request/response pattern
+
+Every nomenclator follows the same `BaseExtendedDto` shape for creation:
+
+<ParamField body="name" type="string" required>
+  Display name of the nomenclator value.
+</ParamField>
+
+<ParamField body="description" type="string" required>
+  Description of the value.
+</ParamField>
+
+<ParamField body="isActive" type="boolean">
+  Whether the value is active. Defaults to `true`.
+</ParamField>
+
+<ParamField body="id" type="string (UUID)">
+  Optional. Only required for update (`PATCH`) and delete/activate (`DELETE`/`PUT active`) operations.
+</ParamField>
+
+The `DeleteDto` used for delete and activate operations contains only `id`.
+
+---
+
+## Origins — /v1/origen
+
+Origin locations are the points of departure for cargo shipments. They are referenced by `Carga` entities via a `ManyToOne` relation.
+
+### GET /v1/origen/all
+
+```bash
+curl https://api.syscargo.cu/v1/origen/all
+```
+
+**Response** `200 OK`
+
+```json
+[
+  { "id": "uuid-001", "name": "La Habana", "description": "Puerto de La Habana", "isActive": true },
+  { "id": "uuid-002", "name": "Santiago de Cuba", "description": "Terminal de Santiago", "isActive": true }
+]
+```
+
+### POST /v1/origen
+
+Create a new origin location.
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/origen \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Cienfuegos",
+    "description": "Puerto industrial de Cienfuegos"
+  }'
+```
+
+### PATCH /v1/origen
+
+Update an existing origin.
+
+```bash
+curl -X PATCH https://api.syscargo.cu/v1/origen \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "uuid-001",
+    "description": "Puerto de La Habana — terminal norte actualizado"
+  }'
+```
+
+### DELETE /v1/origen
+
+Soft-delete an origin. The `isActive` flag is set to `false`.
+
+```bash
+curl -X DELETE https://api.syscargo.cu/v1/origen \
+  -H "Content-Type: application/json" \
+  -d '{ "id": "uuid-001" }'
+```
+
+### PUT /v1/origen/active
+
+Re-activate a soft-deleted origin.
+
+```bash
+curl -X PUT https://api.syscargo.cu/v1/origen/active \
+  -H "Content-Type: application/json" \
+  -d '{ "id": "uuid-001" }'
+```
+
+---
+
+## Destinations — /v1/destino
+
+Destination locations are the delivery endpoints for cargo shipments. Also referenced from `Carga` entities.
+
+### GET /v1/destino/all
+
+```bash
+curl https://api.syscargo.cu/v1/destino/all
+```
+
+### POST /v1/destino
+
+Create a new destination.
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/destino \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Holguín",
+    "description": "Terminal de carga de Holguín"
+  }'
+```
+
+### PATCH /v1/destino
+
+Update an existing destination.
+
+### DELETE /v1/destino
+
+Soft-delete a destination.
+
+### PUT /v1/destino/active
+
+Re-activate a destination.
+
+---
+
+## Transport types — /v1/tipotransporte
+
+Transport type nomenclators classify the modes or types of transport vehicles used in shipments.
+
+### GET /v1/tipotransporte/all
+
+```bash
+curl https://api.syscargo.cu/v1/tipotransporte/all
+```
+
+### POST /v1/tipotransporte
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/tipotransporte \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Camión frigorífico",
+    "description": "Vehículo con cámara de refrigeración para carga perecedera"
+  }'
+```
+
+### PATCH /v1/tipotransporte
+
+Update a transport type.
+
+### DELETE /v1/tipotransporte
+
+Soft-delete a transport type.
+
+### PUT /v1/tipotransporte/active
+
+Re-activate a transport type.
+
+---
+
+## Journey types — /v1/tipoviaje
+
+Journey type nomenclators define the classification of trips or routes (e.g. local, interprovincial, international).
+
+### GET /v1/tipoviaje/all
+
+```bash
+curl https://api.syscargo.cu/v1/tipoviaje/all
+```
+
+### POST /v1/tipoviaje
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/tipoviaje \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Interprovincial",
+    "description": "Viajes entre provincias dentro del territorio nacional"
+  }'
+```
+
+### PATCH /v1/tipoviaje
+
+Update a journey type.
+
+### DELETE /v1/tipoviaje
+
+Soft-delete a journey type.
+
+### PUT /v1/tipoviaje/active
+
+Re-activate a journey type.
+
+---
+
+## Market types — /v1/tipomercado
+
+Market type nomenclators classify the commercial market segment of an operation (e.g. retail, wholesale, institutional).
+
+### GET /v1/tipomercado/all
+
+```bash
+curl https://api.syscargo.cu/v1/tipomercado/all
+```
+
+### POST /v1/tipomercado
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/tipomercado \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Institucional",
+    "description": "Mercado de instituciones estatales y organismos"
+  }'
+```
+
+### PATCH /v1/tipomercado
+
+Update a market type.
+
+### DELETE /v1/tipomercado
+
+Soft-delete a market type.
+
+### PUT /v1/tipomercado/active
+
+Re-activate a market type.
+
+---
+
+## Payment types — /v1/tipopago
+
+Payment type nomenclators define the accepted payment methods (e.g. bank transfer, cash, card).
+
+### GET /v1/tipopago/all
+
+```bash
+curl https://api.syscargo.cu/v1/tipopago/all
+```
+
+### POST /v1/tipopago
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/tipopago \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Transferencia bancaria",
+    "description": "Pago mediante transferencia a cuenta bancaria nacional"
+  }'
+```
+
+### PATCH /v1/tipopago
+
+Update a payment type.
+
+### DELETE /v1/tipopago
+
+Soft-delete a payment type.
+
+### PUT /v1/tipopago/active
+
+Re-activate a payment type.
+
+---
+
+## Full CRUD example — creating an origin and destination pair
+
+<Steps>
+  <Step title="Create the origin">
+    ```bash
+    curl -X POST https://api.syscargo.cu/v1/origen \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "Matanzas",
+        "description": "Terminal portuaria de Matanzas"
+      }'
+    ```
+  </Step>
+  <Step title="Note the returned UUID">
+    The response includes the auto-generated `id` field. Save it for linking to cargo orders.
+
+    ```json
+    {
+      "id": "mat-port-uuid-001",
+      "name": "Matanzas",
+      "description": "Terminal portuaria de Matanzas",
+      "isActive": true
+    }
+    ```
+  </Step>
+  <Step title="Create the destination">
+    ```bash
+    curl -X POST https://api.syscargo.cu/v1/destino \
+      -H "Content-Type: application/json" \
+      -d '{
+        "name": "Guantánamo",
+        "description": "Almacén central de Guantánamo"
+      }'
+    ```
+  </Step>
+  <Step title="Use in a cargo order">
+    When creating a `POST /v1/carga`, reference the origin and destination using their UUIDs. The `origen_string` and `destino_string` fields provide a free-text fallback.
+  </Step>
+</Steps>
+
+---
+
+## Error reference
+
+| Status | Meaning |
+|--------|---------|
+| `200 OK` | Request succeeded |
+| `201 Created` | Nomenclator value created |
+| `400 Bad Request` | Missing required fields |
+| `404 Not Found` | Nomenclator UUID not found |

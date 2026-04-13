@@ -1,0 +1,126 @@
+---
+title: "Client role: portal access and cargo self-service guide"
+description: "How clients use SysCargo TMS to browse services, submit cargo peticiones, track shipments, and manage reservations from both the client portal and admin panel."
+---
+
+The Client role (`Cliente`) gives users access to two surfaces: the public-facing **Client Portal** (`tms-front-cliente`) where they can explore services, make reservations, and track shipments without logging in; and a scoped view inside the **Admin Panel** (`tms-front-admin`) where they can see their own cargo orders and manage their peticiones (service requests). After sign-in, the router detects the `Cliente` role in the `userData` cookie and redirects to `/comercializacion/ordenes/listrordenesCliente`.
+
+## Client Portal (`tms-front-cliente`)
+
+The client-facing portal is a separate Vue application accessible at `tms.syscargo.cu`. It is publicly browsable — no authentication is required to explore services and plans.
+
+<CardGroup cols={2}>
+  <Card title="Home" icon="house" href="/features/cargo-orders">
+    Landing page at `/` showcasing SysCargo's logistics offering.
+  </Card>
+  <Card title="Services catalog" icon="list">
+    Browse all available cargo and logistics services at `/services`.
+  </Card>
+  <Card title="Service detail" icon="circle-info">
+    View detailed information about a specific service at `/services/:serviceId`.
+  </Card>
+  <Card title="Service plans" icon="layer-group" href="/features/service-plans">
+    View available subscription and service plans at `/plans`.
+  </Card>
+  <Card title="Make a reservation" icon="calendar-check">
+    Book a service directly via the reservation form at `/reservar`.
+  </Card>
+  <Card title="Track shipment" icon="location-dot" href="/features/shipment-tracking">
+    Track the status of an active shipment at `/rastrear`.
+  </Card>
+  <Card title="Contact" icon="envelope">
+    Reach SysCargo support via the contact form at `/contact`.
+  </Card>
+  <Card title="About" icon="building">
+    Learn more about the company at `/about` (lazy-loaded chunk).
+  </Card>
+</CardGroup>
+
+### Portal route table
+
+```typescript
+// tms-front-cliente/src/router/index.ts
+const routes = [
+  { path: '/',                    name: 'home',          component: HomeView       },
+  { path: '/services',            name: 'services',      component: Services       },
+  { path: '/services/:serviceId', name: 'ServiceDetail', component: ServiceDetail  },
+  { path: '/plans',               name: 'plans',         component: Planes         },
+  { path: '/reservar',            name: 'Reservar',      component: Reservar       },
+  { path: '/rastrear',            name: 'Rastrear',      component: Rastrear       },
+  { path: '/contact',             name: 'contact',       component: Contactenos    },
+  { path: '/about',               name: 'about',         component: () => import('../views/AboutView.vue') },
+]
+```
+
+## Client panel (inside `tms-front-admin`)
+
+When a `Cliente` user signs in to the admin panel, they see only their own data. Two areas are available.
+
+### Cargo orders
+
+The client's default view lists only the orders associated with their account:
+
+| Route | Component | Description |
+|---|---|---|
+| `/comercializacion/ordenes/listrordenesCliente` | `views/cliente/Listorden.vue` | Client's cargo order list — role default |
+
+### Peticiones (service requests)
+
+Clients can submit and manage *peticiones* — structured requests for cargo services that an administrator reviews and converts into formal cargo orders.
+
+<Steps>
+  <Step title="List peticiones">
+    Navigate to `/comercializacion/peticion/listpeticionesCliente`. The `ListaPeticiones` component shows all peticiones associated with the logged-in client, with their current status.
+  </Step>
+  <Step title="Create a peticion">
+    Click **Añadir Petición** to navigate to `/comercializacion/peticion/addpeticion`. The `FormularioPeticion` component presents a form to specify cargo details, origin, destination, and other requirements.
+  </Step>
+  <Step title="Await processing">
+    After submission, the peticion is visible in the list. An administrator reviews it and can create a formal cargo order from the request.
+  </Step>
+</Steps>
+
+| Route | Component | Page title |
+|---|---|---|
+| `/comercializacion/peticion/listpeticionesCliente` | `views/cliente/ListaPeticiones.vue` | Peticiones Cliente |
+| `/comercializacion/peticion/addpeticion` | `views/cliente/FormularioPeticion.vue` | Añadir Petición |
+
+## Backend API
+
+The `cliente` module provides the following endpoints for client profile management:
+
+```
+POST /cliente          — Create a client profile (admin, providing userId in body)
+POST /cliente/me       — Create own client profile (authenticated user)
+GET  /cliente/all      — List all clients (admin only)
+GET  /cliente/me       — Retrieve own client profile
+GET  /cliente/:id      — Get client by record ID
+GET  /cliente/user/:userId — Get client by user ID (admin or owner)
+PUT  /cliente/:id      — Update client profile
+DELETE /cliente/:id    — Delete client profile
+```
+
+### Client entity fields
+
+A `Cliente` record extends the base user with business-specific attributes:
+
+| Field | Type | Description |
+|---|---|---|
+| `company` | `string` | Company or organisation name |
+| `contact_name` | `string` | Primary contact full name |
+| `contact_phone` | `string` | Contact phone number |
+| `tax_id` | `string` | Tax ID / DNI / RUC |
+| `address` | `string` | Physical address |
+| `modalidad` | `string` | Preferred transport modality (e.g. `aerea`, `terrestre`) |
+
+<Tip>
+  The `modalidad` field is used to pre-filter cargo orders and services most relevant to the client. Set it at profile creation to improve the default search results on `/comercializacion/ordenes/listrordenesCliente`.
+</Tip>
+
+## Authentication
+
+Clients authenticate via the shared `POST /auth/signin` endpoint. New client accounts are created with `POST /auth/signup`. The response sets a `refresh_token` and `userData` cookie that the front-end uses to determine the role and redirect destination.
+
+<Info>
+  The `userData` cookie must contain `role: "Cliente"` for the router to redirect to the client order list instead of the administrator view.
+</Info>

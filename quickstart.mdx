@@ -1,80 +1,125 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Quickstart: deploy SysCargo TMS and create an order"
+description: "Deploy SysCargo TMS with Docker Compose, configure environment variables, and create your first multi-modal cargo order in seven steps."
 ---
 
-## Get started in three steps
+This guide walks you through deploying a complete SysCargo TMS environment. By the end you will have the NestJS backend, the admin panel, and the client portal running behind Traefik, connected to a PostgreSQL 17 database, and ready to accept your first cargo order.
 
-Get your documentation site running locally and make your first customization.
+<Steps>
+  <Step title="Prerequisites">
+    Make sure the following are installed on your host:
 
-### Step 1: Set up your local environment
+    - **Docker** 24+ and **Docker Compose** v2 (`docker compose` subcommand)
+    - A running **Traefik** instance attached to an external Docker network named `proxy`, with a `letsencrypt` certificate resolver configured
+    - DNS records pointing `api.syscargo.cu`, `admin.syscargo.cu`, and `tms.syscargo.cu` at your server
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    Verify Docker Compose is available:
 
-### Step 2: Deploy your changes
+    ```bash
+    docker compose version
+    ```
+  </Step>
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+  <Step title="Clone the repository">
+    ```bash
+    git clone https://github.com/eviluster/syscargo-tms.git
+    cd syscargo-tms
+    ```
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Configure environment variables">
+    Copy the example env file and fill in your values:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```bash
+    cp .env.example .env
+    ```
 
-### Step 3: Go live
+    Edit `.env` with the following required variables:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```bash
+    # Database
+    DB_USER=syscargo
+    DB_PASS=your_secure_password
+    DB_NAME=syscargo_tms
+    DB_HOST=tms-db
+    DB_PORT=5432
 
-## Next steps
+    # Auth
+    JWT_SECRET_KEY=your_long_random_secret
 
-Now that you have your docs running, explore these key features:
+    # Admin frontend — baked into the image at build time
+    VITE_API_BASE_URL=https://api.syscargo.cu
+    ```
 
-<CardGroup cols={2}>
+    | Variable | Used by | Description |
+    |---|---|---|
+    | `DB_USER` | `tms-db`, `backend` | PostgreSQL username |
+    | `DB_PASS` | `tms-db`, `backend` | PostgreSQL password |
+    | `DB_NAME` | `tms-db`, `backend` | Database name |
+    | `DB_HOST` | `backend` | Hostname of the database container (`tms-db`) |
+    | `DB_PORT` | `backend` | PostgreSQL port (default `5432`) |
+    | `JWT_SECRET_KEY` | `backend` | Secret used to sign JWT tokens |
+    | `VITE_API_BASE_URL` | `front-admin` | Base URL the admin SPA uses to reach the API (build arg) |
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+    <Warning>
+      `VITE_API_BASE_URL` is passed as a Docker build argument to `front-admin` and is compiled into the static bundle. If you change it you must rebuild the `front-admin` image.
+    </Warning>
+  </Step>
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
+  <Step title="Launch with Docker Compose">
+    ```bash
+    docker compose up -d
+    ```
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
+    Docker Compose will start the following services in dependency order:
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
+    1. **tms-db** — PostgreSQL 17 (waits for healthcheck before backend starts)
+    2. **backend** — NestJS API on internal port `5000`, routed as `api.syscargo.cu`
+    3. **front-admin** — Admin SPA on internal port `80`, routed as `admin.syscargo.cu`
+    4. **front-cliente** — Client SPA on internal port `80`, routed as `tms.syscargo.cu`
+    5. **adminer** — Adminer 5 database UI, routed as `tmsdb.syscargo.cu` (internal access only)
 
-</CardGroup>
+    Check that all containers are healthy:
 
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+    ```bash
+    docker compose ps
+    ```
+
+    <Note>
+      The Swagger UI for the REST API is available at **https://api.syscargo.cu/api** once the backend container reports healthy. It documents all `/v1/` endpoints automatically.
+    </Note>
+  </Step>
+
+  <Step title="Access the admin panel and sign in">
+    Open **https://admin.syscargo.cu** in your browser. You will be redirected to `/sign-in` if no session exists.
+
+    Sign in with your administrator credentials. After authentication, a `refresh_token` cookie is set and you are redirected to the cargo orders list at `/comercializacion/ordenes/listrordenesA`.
+
+    <Tip>
+      The admin panel supports three role contexts — **Admin**, **Cliente**, and **Prestatario**. After sign-in the router reads the `userData` cookie and redirects to the appropriate default view for that role.
+    </Tip>
+  </Step>
+
+  <Step title="Configure nomenclators">
+    Before creating cargo orders you need to set up the reference data the system depends on. Navigate to **Administración → Nomencladores** and configure at minimum:
+
+    - **Origen** (`/administracion/nomencladores/transfer/origen`) — departure points
+    - **Destino** (`/administracion/nomencladores/transfer/destino`) — destination points
+    - **Tipo de viaje** (`/administracion/nomencladores/transfer/tipodeviaje`) — trip types
+    - **Tipo de transporte** (`/administracion/nomencladores/transfer/tipodetrasnporte`) — transport modes
+    - **Tipo de pago** (`/administracion/nomencladores/transfer/tipodepago`) — payment types
+
+    These records are required by the cargo order form and the proposal workflow.
+  </Step>
+
+  <Step title="Create your first cargo order">
+    Navigate to **Comercialización → Órdenes** and click **Añadir Orden**. A modal will ask you to select a modality:
+
+    - **Aérea** — air freight
+    - **Terrestre** — road freight
+
+    Select a modality and complete the order form. Once saved, the order appears in the list and is visible to providers (prestatarios) who can submit proposals against it.
+
+    To see how cargo orders flow through the system, see the [Cargo Orders](/features/cargo-orders) feature guide.
+  </Step>
+</Steps>

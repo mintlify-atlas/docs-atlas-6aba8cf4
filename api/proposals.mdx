@@ -1,0 +1,351 @@
+---
+title: "Proposals API — /v1/proposals, alquiler, and services"
+description: "REST API endpoints for the provider proposal and bidding system in SysCargo TMS, covering cargo proposals, rental proposals, and service proposals."
+---
+
+The proposals system in SysCargo TMS implements the bidding workflow through which service providers (prestatarios) are matched to cargo orders, rental solicitations, and service requests. There are three distinct proposal types — **cargo proposals** (`/v1/proposals`), **rental/alquiler proposals** (`/v1/proposals_alquiler`), and **service proposals** (`/v1/proposals_services`). All endpoints require JWT Bearer authentication.
+
+## Proposal workflow
+
+<Steps>
+  <Step title="Create proposal">
+    An admin or system creates a proposal linking a prestatario to a cargo order or solicitation. Status starts as `pending`.
+  </Step>
+  <Step title="Review">
+    The relevant party reviews the proposal details including any attached vehicle information or message.
+  </Step>
+  <Step title="Accept or reject">
+    Call `POST .../accept` or `POST .../reject` to update the proposal status. Accepted proposals move to `accepted`.
+  </Step>
+  <Step title="Confirm assignment">
+    After acceptance, call `POST .../confirm` to finalize the assignment. Status advances to `confirmed`.
+  </Step>
+  <Step title="Generate carta">
+    Once confirmed, call `POST .../carta-generated` to mark that the transport letter has been generated.
+  </Step>
+</Steps>
+
+## Proposal statuses
+
+| Status | Meaning |
+|--------|---------|
+| `pending` | Awaiting review |
+| `accepted` | Proposal accepted |
+| `rejected` | Proposal rejected |
+| `cancelled` | Proposal cancelled by submitter |
+| `confirmed` | Assignment confirmed after acceptance |
+
+---
+
+## Cargo proposals — /v1/proposals
+
+Cargo proposals link a prestatario to a specific cargo order (`cargaId`) or to a service request (`peticionId`). At least one of the two must be provided.
+
+### POST /v1/proposals
+
+Create a new cargo proposal.
+
+**Request body** (`CreateProposalDto`)
+
+<ParamField body="prestatarioId" type="string (UUID)" required>
+  UUID of the service provider to propose.
+</ParamField>
+
+<ParamField body="cargaId" type="string (UUID)">
+  UUID of the cargo order. Required unless `peticionId` is provided.
+</ParamField>
+
+<ParamField body="peticionId" type="string (UUID)">
+  UUID of a service request. Required unless `cargaId` is provided.
+</ParamField>
+
+<ParamField body="message" type="string">
+  Optional message to the prestatario.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/proposals \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prestatarioId": "617f3176-e146-4872-b741-66e487341786",
+    "cargaId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "message": "We have availability for this route starting Monday."
+  }'
+```
+
+---
+
+### GET /v1/proposals
+
+List proposals accessible to the authenticated user. Supports filtering via query parameters.
+
+**Query parameters**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `cargaId` | string (UUID) | Filter by cargo order |
+| `prestatarioId` | string (UUID) | Filter by provider |
+| `status` | string | Filter by status (`pending`, `accepted`, etc.) |
+| `limit` | number | Maximum results to return |
+| `offset` | number | Pagination offset |
+
+```bash
+curl "https://api.syscargo.cu/v1/proposals?cargaId=a1b2c3d4-e5f6-7890-abcd-ef1234567890&status=pending" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### GET /v1/proposals/:id
+
+Retrieve a single cargo proposal by UUID.
+
+```bash
+curl https://api.syscargo.cu/v1/proposals/c3d4e5f6-a1b2-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### PUT|PATCH /v1/proposals/:id/status
+
+Update the status of a cargo proposal.
+
+**Request body** (`UpdateProposalStatusDto`)
+
+<ParamField body="status" type="string">
+  New status. One of: `pending`, `accepted`, `rejected`, `cancelled`, `confirmed`.
+</ParamField>
+
+<ParamField body="message" type="string">
+  Optional message or note about the status change.
+</ParamField>
+
+<ParamField body="vehicle" type="object">
+  Optional vehicle information to attach when accepting or confirming.
+</ParamField>
+
+```bash
+curl -X PUT https://api.syscargo.cu/v1/proposals/c3d4e5f6-a1b2-7890-abcd-ef1234567890/status \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "status": "accepted",
+    "vehicle": { "plate": "ABC-123", "model": "Volvo FH" }
+  }'
+```
+
+---
+
+### POST /v1/proposals/:id/accept
+
+Shortcut to accept a proposal (sets status to `accepted`).
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/proposals/c3d4e5f6-a1b2-7890-abcd-ef1234567890/accept \
+  -H "Authorization: Bearer <token>"
+```
+
+### POST /v1/proposals/:id/reject
+
+Shortcut to reject a proposal (sets status to `rejected`).
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/proposals/c3d4e5f6-a1b2-7890-abcd-ef1234567890/reject \
+  -H "Authorization: Bearer <token>"
+```
+
+### POST /v1/proposals/:id/cancel
+
+Shortcut to cancel a proposal (sets status to `cancelled`).
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/proposals/c3d4e5f6-a1b2-7890-abcd-ef1234567890/cancel \
+  -H "Authorization: Bearer <token>"
+```
+
+### POST /v1/proposals/:id/confirm
+
+Confirm the assignment after a proposal has been accepted. Finalizes the prestatario assignment on the linked cargo order.
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/proposals/c3d4e5f6-a1b2-7890-abcd-ef1234567890/confirm \
+  -H "Authorization: Bearer <token>"
+```
+
+### POST /v1/proposals/:id/carta-generated
+
+Mark that the transport letter (carta porte) has been generated for this proposal.
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/proposals/c3d4e5f6-a1b2-7890-abcd-ef1234567890/carta-generated \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## Rental proposals — /v1/proposals_alquiler
+
+Rental proposals link a prestatario to a rental/storage solicitation (`solicitudId`). All endpoints follow the same pattern as cargo proposals.
+
+### POST /v1/solicitudes/:solicitudId/proposals_alquiler
+
+Create a rental proposal for a solicitation.
+
+**Request body** (`CreateProposalAlquilerDto`)
+
+<ParamField body="prestatarioId" type="string (UUID)" required>
+  UUID of the service provider to propose for the rental.
+</ParamField>
+
+<ParamField body="message" type="string">
+  Optional message or notes for the prestatario.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/solicitudes/sol-uuid/proposals_alquiler \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prestatarioId": "617f3176-e146-4872-b741-66e487341786",
+    "message": "We have the required storage space available."
+  }'
+```
+
+---
+
+### GET /v1/proposals_alquiler
+
+List rental proposals. Supports `solicitudId`, `prestatarioId`, `status`, `limit`, and `offset` query parameters.
+
+```bash
+curl "https://api.syscargo.cu/v1/proposals_alquiler?status=pending" \
+  -H "Authorization: Bearer <token>"
+```
+
+### GET /v1/proposals_alquiler/:id
+
+Retrieve a single rental proposal by UUID.
+
+### PUT|PATCH /v1/proposals_alquiler/:id/status
+
+Update the status of a rental proposal (same body as cargo proposals).
+
+### POST /v1/proposals_alquiler/:id/accept
+
+Accept a rental proposal.
+
+### POST /v1/proposals_alquiler/:id/reject
+
+Reject a rental proposal.
+
+### POST /v1/proposals_alquiler/:id/cancel
+
+Cancel a rental proposal.
+
+### POST /v1/proposals_alquiler/:id/confirm
+
+Confirm the rental assignment.
+
+### POST /v1/proposals_alquiler/:id/carta-generated
+
+Mark the rental letter as generated.
+
+---
+
+## Service proposals — /v1/proposals_services
+
+Service proposals cover auxiliary services such as GPS tracking, lodging, or workshop services. They can be created with or without a linked solicitation.
+
+### POST /v1/solicitudes/:solicitudId/proposals_services
+
+Create a service proposal linked to a solicitation.
+
+**Request body** (`CreateProposalServiceDto`)
+
+<ParamField body="prestatarioId" type="string (UUID)">
+  Optional UUID of the service provider.
+</ParamField>
+
+<ParamField body="solicitudId" type="string (UUID)">
+  Optional UUID of the solicitation to link.
+</ParamField>
+
+<ParamField body="serviceType" type="string">
+  Optional service type identifier (e.g. `gps`, `alojamiento`, `talleres`).
+</ParamField>
+
+<ParamField body="message" type="string">
+  Optional message or notes.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/solicitudes/sol-uuid/proposals_services \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prestatarioId": "617f3176-e146-4872-b741-66e487341786",
+    "serviceType": "gps",
+    "message": "We can provide GPS tracking for this route."
+  }'
+```
+
+### POST /v1/proposals_services
+
+Create a service proposal directly without a solicitation context.
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/proposals_services \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "prestatarioId": "617f3176-e146-4872-b741-66e487341786",
+    "serviceType": "alojamiento"
+  }'
+```
+
+### GET /v1/proposals_services
+
+List service proposals. Supports `solicitudId`, `prestatarioId`, `status`, `serviceType`, `limit`, and `offset` as query parameters.
+
+### GET /v1/proposals_services/:id
+
+Retrieve a single service proposal by UUID.
+
+### PUT|PATCH /v1/proposals_services/:id/status
+
+Update status of a service proposal.
+
+### POST /v1/proposals_services/:id/accept
+
+Accept a service proposal.
+
+### POST /v1/proposals_services/:id/reject
+
+Reject a service proposal.
+
+### POST /v1/proposals_services/:id/cancel
+
+Cancel a service proposal.
+
+### POST /v1/proposals_services/:id/confirm
+
+Confirm the service assignment.
+
+### POST /v1/proposals_services/:id/carta-generated
+
+Mark the service letter as generated.
+
+---
+
+## Error reference
+
+| Status | Meaning |
+|--------|---------|
+| `200 OK` | Request succeeded |
+| `201 Created` | Proposal created |
+| `400 Bad Request` | Missing `cargaId`/`peticionId`, or invalid UUID |
+| `401 Unauthorized` | Missing or invalid JWT token |
+| `403 Forbidden` | User is not allowed to modify this proposal |
+| `404 Not Found` | Proposal or linked resource not found |

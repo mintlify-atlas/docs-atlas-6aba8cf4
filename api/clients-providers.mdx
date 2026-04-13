@@ -1,0 +1,451 @@
+---
+title: "Clients and providers API — /v1/cliente and /v1/prestatario"
+description: "API endpoints for managing cargo clients (clientes) and service providers (prestatarios) in SysCargo TMS, including account and service data."
+---
+
+The clients and providers API manages the two business-facing entity types in SysCargo TMS. **Clients** (`/v1/cliente`) are companies or individuals that submit cargo orders. **Providers** (`/v1/prestatario`) are logistics service providers that receive cargo proposals, offer rental space, GPS tracking, workshop services, and lodging. Both entity types are linked to user accounts for authentication and access control.
+
+---
+
+## Clients — /v1/cliente
+
+A client profile holds the company details and service modality for a user account. Client profiles can be created by an admin (providing a `userId`) or by the authenticated user for themselves via the `/me` variant.
+
+### POST /v1/cliente
+
+Create a client profile as an admin. Pass `userId` in the body to link the client to an existing user account.
+
+**Request body** (`CreateClientDto` + optional `userId`)
+
+<ParamField body="company" type="string">
+  Company or organisation name.
+</ParamField>
+
+<ParamField body="contact_name" type="string">
+  Primary contact person's name.
+</ParamField>
+
+<ParamField body="contact_phone" type="string">
+  Contact phone number.
+</ParamField>
+
+<ParamField body="tax_id" type="string">
+  Tax / fiscal identification number.
+</ParamField>
+
+<ParamField body="address" type="string">
+  Company or billing address.
+</ParamField>
+
+<ParamField body="modalidad" type="string">
+  Shipping modality (e.g. `terrestre`, `marítima`, `aérea`).
+</ParamField>
+
+<ParamField body="userId" type="string (UUID)">
+  Optional. Admin only — UUID of the user account to link this client profile to.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/cliente \
+  -H "Content-Type: application/json" \
+  -d '{
+    "company": "Importadora del Caribe SA",
+    "contact_name": "Ana Rodríguez",
+    "contact_phone": "+5351112233",
+    "tax_id": "CU-12345678",
+    "address": "Calle 16 #321, La Habana",
+    "modalidad": "marítima",
+    "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+  }'
+```
+
+**Response** `201 Created` — returns the created client object.
+
+---
+
+### POST /v1/cliente/me
+
+Create a client profile for the currently authenticated user.
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/cliente/me \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "company": "Mi Empresa SRL",
+    "contact_name": "Carlos Pérez",
+    "contact_phone": "+5352223344",
+    "modalidad": "terrestre"
+  }'
+```
+
+---
+
+### GET /v1/cliente/all
+
+Retrieve all client profiles. Requires JWT Bearer authentication.
+
+```bash
+curl https://api.syscargo.cu/v1/cliente/all \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### GET /v1/cliente/me
+
+Retrieve the client profile linked to the authenticated user.
+
+```bash
+curl https://api.syscargo.cu/v1/cliente/me \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### GET /v1/cliente/:id
+
+Retrieve a client profile by UUID.
+
+```bash
+curl https://api.syscargo.cu/v1/cliente/a1b2c3d4-e5f6-7890-abcd-ef1234567890
+```
+
+---
+
+### GET /v1/cliente/user/:userId
+
+Retrieve the client profile linked to a specific user UUID. Admin users can query any user; a client user may only query their own profile.
+
+```bash
+curl https://api.syscargo.cu/v1/cliente/user/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### PUT /v1/cliente/:id
+
+Update a client profile. Owner or admin only. All `CreateClientDto` fields are optional in the update.
+
+```bash
+curl -X PUT https://api.syscargo.cu/v1/cliente/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "contact_phone": "+5353334455",
+    "modalidad": "aérea"
+  }'
+```
+
+---
+
+### DELETE /v1/cliente/:id
+
+Delete a client profile. Requires JWT Bearer authentication. Owner or admin only.
+
+```bash
+curl -X DELETE https://api.syscargo.cu/v1/cliente/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## Providers — /v1/prestatario
+
+Provider profiles store the operational capabilities of service providers: cargo capacity, vehicle fleet, driver information, auxiliary service offerings (rental space, GPS, workshops, lodging), and ratings. All provider endpoints require JWT Bearer authentication.
+
+### GET /v1/prestatario/all
+
+Retrieve all provider profiles.
+
+```bash
+curl https://api.syscargo.cu/v1/prestatario/all \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### GET /v1/prestatario/search
+
+Search for providers that match specific cargo requirements.
+
+**Query parameters**
+
+<ParamField query="tipoCarga" type="string" required>
+  Cargo type to match. One of: `Seco`, `Refrigerado`, `Carga general`.
+</ParamField>
+
+<ParamField query="weight" type="number">
+  Maximum weight capacity required (kg).
+</ParamField>
+
+<ParamField query="volume" type="number">
+  Maximum volume capacity required (m³).
+</ParamField>
+
+<ParamField query="via" type="string">
+  Transport mode. One of: `maritima`, `aerea`, `terrestre`, `ferroviaria`, `multimodal`.
+</ParamField>
+
+<ParamField query="limit" type="number">
+  Maximum results to return (default 50).
+</ParamField>
+
+```bash
+curl "https://api.syscargo.cu/v1/prestatario/search?tipoCarga=Seco&weight=500&via=terrestre" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### GET /v1/prestatario/service/:key
+
+List providers that offer a specific auxiliary service.
+
+**Path parameter**
+
+<ParamField path="key" type="string" required>
+  Service type. One of: `alojamiento`, `gps`, `talleres`.
+</ParamField>
+
+**Query parameters**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `limit` | number | Max results (default 20) |
+| `page` | number | Page number (default 1) |
+
+```bash
+curl "https://api.syscargo.cu/v1/prestatario/service/gps?limit=10&page=1" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### GET /v1/prestatario/match-space
+
+Find providers with available rental/warehouse space matching the given dimensions.
+
+**Query parameters**
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `metros` | number | Required floor space in m² |
+| `altura` | number | Required ceiling height in metres |
+| `limit` | number | Max results (default 50) |
+
+```bash
+curl "https://api.syscargo.cu/v1/prestatario/match-space?metros=200&altura=5" \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### GET /v1/prestatario/match-alojamiento
+
+Find providers with available lodging that meets occupancy requirements.
+
+| Parameter | Description |
+|-----------|-------------|
+| `habitaciones` | Number of rooms needed |
+| `personas` | Number of persons |
+| `limit` | Max results (default 50) |
+
+---
+
+### GET /v1/prestatario/match-taller
+
+Find workshop/repair service providers by type of work offered.
+
+| Parameter | Description |
+|-----------|-------------|
+| `tipo_trabajo` | Comma-separated work types (e.g. `Mantenimiento,Diagnóstico`) |
+| `limit` | Max results (default 50) |
+
+---
+
+### GET /v1/prestatario/match-gps
+
+Find GPS providers by available device count.
+
+| Parameter | Description |
+|-----------|-------------|
+| `device_count` | Minimum number of GPS devices required |
+| `limit` | Max results (default 50) |
+
+---
+
+### POST /v1/prestatario
+
+Create a new provider profile.
+
+**Request body** (`CreatePrestatarioDto`)
+
+<ParamField body="tipoCarga" type="string">
+  Cargo type handled. One of: `Seco`, `Refrigerado`, `Carga general`.
+</ParamField>
+
+<ParamField body="contenedor" type="string">
+  Container size. One of: `20`, `40`.
+</ParamField>
+
+<ParamField body="maxWeight" type="number">
+  Maximum cargo weight capacity (kg).
+</ParamField>
+
+<ParamField body="maxVolume" type="number">
+  Maximum cargo volume capacity (m³).
+</ParamField>
+
+<ParamField body="servicios" type="array of strings">
+  Transport modes offered. Values from `ViaMode`: `maritima`, `aerea`, `terrestre`, `ferroviaria`, `multimodal`.
+</ParamField>
+
+<ParamField body="transportes" type="array of TransporteDto">
+  Vehicle fleet. Each item: `{ nombreChofer, chapa, tipoTransporte }`.
+</ParamField>
+
+<ParamField body="ayudantes" type="array of AyudanteDto">
+  Crew/helpers. Each item: `{ nombre, apellidos, ci? }`.
+</ParamField>
+
+<ParamField body="licencia" type="LicenciaDto">
+  Driver's licence: `{ numero, categoria, vence (ISO date) }`.
+</ParamField>
+
+<ParamField body="rating" type="number">
+  Provider rating score.
+</ParamField>
+
+<ParamField body="conditions" type="string">
+  Operational conditions or notes.
+</ParamField>
+
+<Accordion title="Alquiler (rental) fields">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `metrosDisponiblesAlquiler` | number | Available floor space in m² |
+| `alturaMAlquiler` | number | Ceiling height in metres |
+| `serviciosPrestAlquiler` | string[] | Included services for rental |
+
+</Accordion>
+
+<Accordion title="Talleres (workshop) fields">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `talleresNumTecnicos` | number | Number of technicians |
+| `talleresHorario` | string | Operating hours |
+| `talleresServicios` | string[] | Services offered |
+| `talleresCapacidadVehiculos` | number | Vehicle capacity |
+
+</Accordion>
+
+<Accordion title="GPS fields">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `gpsProviders` | string[] | GPS hardware/software providers |
+| `gpsDevicesAvailable` | number | Number of GPS devices available |
+| `gpsPlans` | string | Plan/pricing description |
+| `gpsIntegrationApi` | boolean | Whether API integration is available |
+
+</Accordion>
+
+<Accordion title="Alojamiento (lodging) fields">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `habitacionesDisponibles` | number | Number of available rooms |
+| `capacidadPersonas` | number | Maximum occupancy |
+| `precioNochePromedio` | number | Average nightly rate |
+| `tipoHabitaciones` | string[] | Room types offered |
+| `serviciosIncluidosAlojamiento` | string[] | Included services |
+
+</Accordion>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/prestatario \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "tipoCarga": "Seco",
+    "contenedor": "40",
+    "maxWeight": 20000,
+    "maxVolume": 80,
+    "servicios": ["terrestre", "maritima"],
+    "transportes": [
+      { "nombreChofer": "Miguel Soto", "chapa": "ABC-123", "tipoTransporte": "Camión" }
+    ],
+    "licencia": {
+      "numero": "LIC-2024-001",
+      "categoria": "E",
+      "vence": "2027-12-31"
+    }
+  }'
+```
+
+---
+
+### GET /v1/prestatario/:id
+
+Retrieve a provider profile by UUID.
+
+```bash
+curl https://api.syscargo.cu/v1/prestatario/617f3176-e146-4872-b741-66e487341786 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### GET /v1/prestatario/user/:userId
+
+Retrieve the provider profile linked to a specific user UUID.
+
+```bash
+curl https://api.syscargo.cu/v1/prestatario/user/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### PUT /v1/prestatario/:id
+
+Update a provider profile. All fields are optional.
+
+```bash
+curl -X PUT https://api.syscargo.cu/v1/prestatario/617f3176-e146-4872-b741-66e487341786 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "maxWeight": 25000,
+    "rating": 4.8
+  }'
+```
+
+---
+
+### DELETE /v1/prestatario/:id
+
+Delete a provider profile. Returns `204 No Content`.
+
+```bash
+curl -X DELETE https://api.syscargo.cu/v1/prestatario/617f3176-e146-4872-b741-66e487341786 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## Error reference
+
+| Status | Meaning |
+|--------|---------|
+| `200 OK` | Request succeeded |
+| `201 Created` | Profile created |
+| `204 No Content` | Profile deleted |
+| `400 Bad Request` | Invalid parameter value or validation error |
+| `401 Unauthorized` | Missing or invalid JWT token |
+| `403 Forbidden` | User not authorized to access this resource |
+| `404 Not Found` | Profile not found |

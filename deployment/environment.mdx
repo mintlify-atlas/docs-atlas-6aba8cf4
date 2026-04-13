@@ -1,0 +1,109 @@
+---
+title: "SysCargo TMS environment variables configuration guide"
+description: "All required environment variables for configuring the SysCargo TMS NestJS backend, PostgreSQL database, and Vue admin frontend build argument."
+---
+
+SysCargo TMS reads its configuration entirely from environment variables at startup. No secrets are baked into the Docker images. You supply values through a `.env` file in the project root, which Docker Compose reads automatically. The sections below document every variable, its purpose, and the service that consumes it.
+
+## Creating your .env file
+
+Create a `.env` file at the root of the repository (next to `docker-compose.yml`) before running `docker compose up`. The file must define all required variables listed on this page.
+
+```env
+# Database
+DB_HOST=tms-db
+DB_PORT=5432
+DB_USER=syscargo
+DB_PASS=change_me_strong_password
+DB_NAME=syscargo_tms
+
+# Backend
+JWT_SECRET_KEY=replace_with_a_long_random_secret_string
+
+# Admin frontend build argument
+VITE_API_BASE_URL=https://api.syscargo.cu
+```
+
+<Warning>
+  **Never commit your `.env` file to version control.** It contains `JWT_SECRET_KEY` and database credentials. Add `.env` to your `.gitignore`. Generate a strong `JWT_SECRET_KEY` using a tool such as `openssl rand -hex 64` — a short or predictable value makes the entire authentication system exploitable.
+</Warning>
+
+## Backend variables
+
+The `backend` service (NestJS) reads these variables at runtime. The application listens on port 5000 and binds to `0.0.0.0`.
+
+| Variable | Required | Example value | Description |
+|---|---|---|---|
+| `DB_HOST` | Yes | `tms-db` | Hostname of the PostgreSQL container. Use the Docker Compose service name `tms-db` when running in the same Compose project. |
+| `DB_PORT` | Yes | `5432` | PostgreSQL port. The default is `5432`. |
+| `DB_USER` | Yes | `syscargo` | PostgreSQL username. Must match `POSTGRES_USER`. |
+| `DB_PASS` | Yes | *(secret)* | PostgreSQL password. Must match `POSTGRES_PASSWORD`. |
+| `DB_NAME` | Yes | `syscargo_tms` | Database name. Must match `POSTGRES_DB`. |
+| `JWT_SECRET_KEY` | Yes | *(secret)* | Secret used to sign and verify JWT tokens. Use a random string of at least 64 characters. |
+| `NODE_ENV` | Set by Compose | `production` | NestJS runtime environment. Set to `production` directly in `docker-compose.yml` — do not override this in `.env`. |
+| `TZ` | Set by Compose | `America/Havana` | Container timezone. Set to `America/Havana` directly in `docker-compose.yml`. |
+
+<Info>
+  `NODE_ENV=production` and `TZ=America/Havana` are hardcoded in `docker-compose.yml` for the `backend` service. You do not need to add them to your `.env` file, but they are documented here for completeness.
+</Info>
+
+### NODE_ENV
+
+Setting `NODE_ENV=production` tells the NestJS application and its underlying libraries to disable development-only behavior such as verbose error stack traces and hot-module replacement. Always keep this value as `production` in deployed environments.
+
+### CORS origins
+
+The backend enforces CORS at the application level in `main.ts`. Only the following origins are permitted to make cross-origin requests:
+
+- `https://admin.syscargo.cu`
+- `https://tms.syscargo.cu`
+
+These values are hardcoded in the source. If you deploy the frontends on different domains, you must update `main.ts` and rebuild the backend image.
+
+## Database variables
+
+The `tms-db` service (PostgreSQL 17) uses these variables to initialize the database on first startup.
+
+| Variable | Required | Example value | Description |
+|---|---|---|---|
+| `POSTGRES_USER` | Yes | `syscargo` | PostgreSQL superuser username. Must match `DB_USER`. |
+| `POSTGRES_PASSWORD` | Yes | *(secret)* | PostgreSQL superuser password. Must match `DB_PASS`. |
+| `POSTGRES_DB` | Yes | `syscargo_tms` | Name of the database to create. Must match `DB_NAME`. |
+| `TZ` | Set by Compose | `America/Havana` | Container timezone. Set directly in `docker-compose.yml`. |
+
+<Note>
+  The `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` variables initialize the database only on the **first run** when `./db-data` is empty. Changing them after the volume is populated has no effect without manually recreating the database.
+</Note>
+
+## Frontend build argument
+
+The `front-admin` service requires one build-time argument passed through Docker Compose `args`. Build arguments are baked into the image at build time — they are not runtime environment variables.
+
+| Argument | Required | Example value | Description |
+|---|---|---|---|
+| `VITE_API_BASE_URL` | Yes | `https://api.syscargo.cu` | The base URL that the admin panel uses to reach the backend API. Set in your `.env` file so Compose passes it to the Docker build. |
+
+<Warning>
+  Because `VITE_API_BASE_URL` is a Vite build argument, it is embedded in the compiled JavaScript bundle at build time. If you change the API URL, you must **rebuild** the `front-admin` image with `docker compose build front-admin` and then restart the container.
+</Warning>
+
+The `front-cliente` service does not require a build argument — the client frontend's API URL is configured differently in that application.
+
+## Timezone
+
+Both `tms-db` and the backend set `TZ=America/Havana`. All containers also mount the host's `/etc/localtime` and `/etc/timezone` files as read-only volumes to synchronize clock behavior with the host system.
+
+<Tip>
+  If you are deploying outside of Cuba, you may want to change `TZ` to your local timezone. Update the `TZ` value in `docker-compose.yml` for the relevant services before starting the stack.
+</Tip>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Docker Compose deployment" icon="docker" href="/deployment/docker">
+    Start all services with Docker Compose once your variables are configured.
+  </Card>
+  <Card title="Traefik configuration" icon="network-wired" href="/deployment/traefik">
+    Configure the reverse proxy, SSL, and routing for each service.
+  </Card>
+</CardGroup>

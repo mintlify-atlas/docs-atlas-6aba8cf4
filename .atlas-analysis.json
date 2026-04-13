@@ -1,0 +1,115 @@
+{
+  "projectType": "saas",
+  "projectName": "SysCargo TMS",
+  "projectDescription": "A full-stack Transportation Management System for multi-modal cargo logistics, featuring client and admin portals, shipment tracking, provider proposals, and document generation.",
+  "theme": "luma",
+  "primaryColor": "#1A6BFF",
+  "lightColor": "#E8F0FF",
+  "darkColor": "#0D3A8E",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "architecture"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/cargo-orders",
+              "features/shipment-tracking",
+              "features/proposals",
+              "features/service-plans"
+            ]
+          },
+          {
+            "group": "User Roles",
+            "pages": [
+              "roles/overview",
+              "roles/admin",
+              "roles/client",
+              "roles/provider"
+            ]
+          },
+          {
+            "group": "Deployment",
+            "pages": [
+              "deployment/docker",
+              "deployment/environment",
+              "deployment/traefik"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Authentication",
+            "pages": [
+              "api/authentication"
+            ]
+          },
+          {
+            "group": "Cargo & Orders",
+            "pages": [
+              "api/cargo-orders",
+              "api/proposals",
+              "api/reservations"
+            ]
+          },
+          {
+            "group": "Users & Configuration",
+            "pages": [
+              "api/users-roles",
+              "api/clients-providers",
+              "api/service-plans",
+              "api/nomenclators"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Multi-modal cargo order management (air, ground, rail, maritime)",
+    "Real-time shipment tracking with status lifecycle",
+    "Provider proposal and bidding system",
+    "Client self-service portal with service catalog and reservations",
+    "Role-based access control (Admin, Client, Prestatario/Provider)",
+    "Carta porte and route sheet document generation",
+    "Transporters and drivers registry",
+    "Service plans and subscriptions",
+    "Docker Compose deployment with Traefik reverse proxy",
+    "Swagger API documentation at /api"
+  ],
+  "publicApiSurface": [
+    "POST /v1/auth/signup",
+    "POST /v1/auth/signin",
+    "POST /v1/auth/log-out",
+    "POST /v1/auth/is-token-expired",
+    "GET /v1/carga/all",
+    "POST /v1/carga",
+    "PUT /v1/carga/:id",
+    "DELETE /v1/carga/:id",
+    "POST /v1/carga/:id/cancel",
+    "POST /v1/carga/:id/reprogram",
+    "PUT|PATCH /v1/carga/:id/advance",
+    "POST /v1/carga/:id/deliver",
+    "POST /v1/carga/:id/deliver-base64",
+    "GET /v1/reserva/all",
+    "POST /v1/reserva",
+    "PATCH /v1/reserva/chage-state",
+    "GET /v1/planes/all",
+    "POST /v1/planes",
+    "PATCH /v1/planes",
+    "GET /v1/origen/all",
+    "GET /v1/destino/all"
+  ]
+}

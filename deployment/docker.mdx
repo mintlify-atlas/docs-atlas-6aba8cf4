@@ -1,0 +1,143 @@
+---
+title: "Deploy SysCargo TMS with Docker Compose and Traefik"
+description: "Step-by-step guide to launching all five SysCargo TMS services using Docker Compose — PostgreSQL, NestJS backend, and two Nginx-served Vue frontends."
+---
+
+Docker Compose orchestrates all five SysCargo TMS services — the PostgreSQL database, the NestJS backend API, two Nginx-served Vue frontends, and the Adminer database browser — as a single unit. Each service runs in an isolated container with defined resource limits, health checks, and automatic restart policies, so the full stack comes up and stays healthy with a single command.
+
+## Services overview
+
+<CardGroup cols={2}>
+  <Card title="tms-db" icon="database">
+    PostgreSQL 17 (Alpine). Stores all TMS data. Limited to 2 GB RAM and 2 CPUs. Data persisted in `./db-data`.
+  </Card>
+  <Card title="adminer" icon="table">
+    Adminer 5.4.2 web-based database browser. Exposed at `tmsdb.syscargo.cu` through Traefik with `internal-strict` middleware.
+  </Card>
+  <Card title="backend" icon="server">
+    NestJS API built from `./tms-backend`. Listens on port 5000, limited to 2 GB RAM and 2 CPUs. Exposed at `api.syscargo.cu`.
+  </Card>
+  <Card title="front-cliente" icon="globe">
+    Client-facing Vue SPA served by Nginx. Limited to 512 MB RAM and 0.5 CPUs. Exposed at `tms.syscargo.cu`.
+  </Card>
+  <Card title="front-admin" icon="lock">
+    Admin panel Vue SPA served by Nginx. Same resource limits as `front-cliente`. Exposed at `admin.syscargo.cu`.
+  </Card>
+</CardGroup>
+
+## Resource limits
+
+| Service | Memory limit | CPU limit |
+|---|---|---|
+| `backend` | 2 GB | 2.0 |
+| `tms-db` | 2 GB | 2.0 |
+| `front-cliente` | 512 MB | 0.5 |
+| `front-admin` | 512 MB | 0.5 |
+
+## Prerequisites
+
+Before running Docker Compose, make sure the following are in place:
+
+- Docker Engine and Docker Compose v2 installed on the host.
+- A `.env` file in the project root with all required variables. See [Environment variables](/deployment/environment).
+- Traefik running and attached to the external `proxy` network. See [Traefik configuration](/deployment/traefik).
+
+<Note>
+  The `proxy` network must already exist as an external Docker network before you run `docker compose up`. Run `docker network create proxy` if it does not exist yet.
+</Note>
+
+## Deployment steps
+
+<Steps>
+  <Step title="Clone the repository and create your .env file">
+    Copy the environment template and fill in your values before starting any containers.
+
+    ```bash
+    cp .env.example .env
+    # Edit .env with your database credentials, JWT secret, and API URL
+    ```
+
+    See [Environment variables](/deployment/environment) for the full list of required values.
+  </Step>
+
+  <Step title="Build and start all services">
+    Run Docker Compose in detached mode to build images and start all five containers.
+
+    ```bash
+    docker compose up -d
+    ```
+
+    On first run, Docker builds the `backend`, `front-cliente`, and `front-admin` images from their respective `Dockerfile`s. This may take a few minutes.
+  </Step>
+
+  <Step title="Verify all containers are healthy">
+    Check that every service has started and passed its health check.
+
+    ```bash
+    docker compose ps
+    ```
+
+    Wait until the `STATUS` column shows `healthy` for all services before proceeding. The `backend` waits for `tms-db` to become healthy before it starts.
+  </Step>
+
+  <Step title="Tail logs to confirm normal operation">
+    Stream logs from the backend to confirm it connected to the database and is accepting requests.
+
+    ```bash
+    docker compose logs -f backend
+    ```
+
+    Press `Ctrl+C` to stop following. To view logs for all services at once, omit the service name.
+  </Step>
+</Steps>
+
+## Useful commands
+
+```bash
+# Start all services in the background
+docker compose up -d
+
+# Follow logs for a specific service
+docker compose logs -f backend
+
+# Check container status and health
+docker compose ps
+
+# Stop and remove containers (data volume is preserved)
+docker compose down
+```
+
+## Health check endpoints
+
+Each service exposes a health check that Docker uses to determine readiness. You can also query these manually after deployment.
+
+| Service | Health check |
+|---|---|
+| `backend` | `GET http://127.0.0.1:5000/v1/origen/all` |
+| `front-cliente` | `GET http://localhost/` |
+| `front-admin` | `GET http://localhost/` |
+| `tms-db` | `pg_isready -U <DB_USER> -d <DB_NAME>` |
+| `adminer` | `GET http://localhost:8080/` |
+
+<Note>
+  The `backend` container has a `start_period` of 10 seconds before health checks begin. The `adminer` container allows up to 60 seconds for startup before checks start, to account for slower initialization.
+</Note>
+
+## Adminer database browser
+
+<Warning>
+  Adminer is exposed at `https://tmsdb.syscargo.cu` protected only by the `internal-strict@file` Traefik middleware. Ensure that middleware enforces IP allowlisting or basic authentication. Never expose Adminer to the public internet without access controls.
+</Warning>
+
+Adminer provides a browser-based interface for inspecting and querying the PostgreSQL database. It is useful for development and debugging, but should be restricted or removed entirely in production environments with strict access requirements.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Environment variables" icon="key" href="/deployment/environment">
+    Configure all required environment variables for each service.
+  </Card>
+  <Card title="Traefik configuration" icon="network-wired" href="/deployment/traefik">
+    Set up the reverse proxy, SSL termination, and routing rules.
+  </Card>
+</CardGroup>

@@ -1,0 +1,55 @@
+---
+title: "SysCargo TMS: logistics platform overview and features"
+description: "SysCargo TMS helps freight operators manage cargo orders, track shipments, coordinate proposals, and control service plans across air, land, and sea transport."
+---
+
+SysCargo TMS is a multi-portal transportation management system designed for freight operators, logistics administrators, and their clients. It centralizes cargo order creation, shipment tracking, provider proposals, reservations, and service plan management into a single coordinated platform — eliminating the coordination overhead that comes with managing freight operations across disconnected tools.
+
+## The three portals
+
+SysCargo TMS is made up of three distinct interfaces, each serving a specific audience and role.
+
+<CardGroup cols={3}>
+  <Card title="Client Portal" icon="users" href="/roles/client">
+    **tms.syscargo.cu** — Public-facing Vue 3 app where clients browse services, view available plans, track shipments, and submit reservations.
+  </Card>
+  <Card title="Admin Panel" icon="shield-halved" href="/roles/admin">
+    **admin.syscargo.cu** — Internal Vue 3 dashboard for administrators, providers (prestatarios), and commercial staff to manage cargo orders, proposals, routes, and nomenclators.
+  </Card>
+  <Card title="REST API" icon="code" href="/api/authentication">
+    **api.syscargo.cu** — NestJS backend exposing a versioned REST API (`/v1/`) consumed by both frontends. Full Swagger documentation available at `/api`.
+  </Card>
+</CardGroup>
+
+## Key features
+
+- **Multi-modal cargo orders** — Create and track orders for air (`aérea`), land (`terrestre`), maritime (`marítima`), and rail (`ferroviaria`) freight
+- **Proposal workflow** — Providers submit proposals against open cargo orders; admins and clients review and accept
+- **Shipment tracking** — Clients can track shipment status in real time via the client portal (`/rastrear`)
+- **Service plans** — Configurable service plans assigned to clients and providers (`prestatarios`) with associated pricing
+- **Reservations** — Clients book cargo space through the reservation flow (`/reservar`)
+- **Role-based access** — Separate views and permissions for Admin, Cliente, and Prestatario roles
+- **Nomenclator management** — Admin-managed reference data: origins, destinations, transport types, market types, payment types, localities, provinces, and municipalities
+- **Audit trails** — Full traza (audit log) system tracking changes across entities
+- **JWT authentication** — Stateless auth with refresh tokens stored in cookies
+
+## Technology stack
+
+The backend is built with **NestJS 10** and **TypeORM**, backed by **PostgreSQL 17**. Both frontends are **Vue 3** single-page applications built with Vite and TypeScript. The admin panel uses Bootstrap 5 and Element Plus; the client portal uses Vuetify 3. All services are containerized with Docker and routed through a **Traefik** reverse proxy with Let's Encrypt TLS.
+
+## Explore the docs
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Deploy SysCargo TMS with Docker Compose and make your first cargo order in minutes.
+  </Card>
+  <Card title="Architecture" icon="diagram-project" href="/architecture">
+    Understand how the backend, admin panel, and client portal connect.
+  </Card>
+  <Card title="Cargo Orders" icon="box" href="/features/cargo-orders">
+    Learn how cargo orders are created, routed, and fulfilled across all modalities.
+  </Card>
+  <Card title="API Authentication" icon="key" href="/api/authentication">
+    Authenticate with the REST API using JWT and refresh tokens.
+  </Card>
+</CardGroup>

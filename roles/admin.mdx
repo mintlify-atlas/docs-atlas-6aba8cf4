@@ -1,0 +1,137 @@
+---
+title: "Administrator role: full platform management access"
+description: "What Administrators can do in SysCargo TMS — manage all cargo orders, users, nomenclators, transport documents, and platform configuration."
+---
+
+The Administrator is the most privileged role in SysCargo TMS. Administrators have access to every section of the admin panel (`tms-front-admin`) and are the only users who can manage the platform's foundational data: nomenclators, transport modalities, users, documents, and service configuration. When an authenticated user's role is not `Cliente` or `Prestatario`, the router defaults to the Administrator view at `/comercializacion/ordenes/listrordenesA`.
+
+<Note>
+  Administrators are created via the `POST /auth/signup-admin` endpoint, which calls `authService.signupAdmin()` and assigns the appropriate role during registration.
+</Note>
+
+## Capabilities
+
+<CardGroup cols={2}>
+  <Card title="Nomenclator management" icon="database">
+    Configure the master data tables used across all cargo orders: origins, destinations, transport types, market types, and payment types.
+  </Card>
+  <Card title="All cargo orders" icon="boxes-stacked">
+    View and manage every cargo order across all modalities (air, land, maritime, rail). Create new orders with a modal that prompts for the modality.
+  </Card>
+  <Card title="Proposals" icon="file-contract">
+    View the complete list of cargo proposals submitted by providers across all orders via `/comercializacion/propuestas`.
+  </Card>
+  <Card title="User and role management" icon="users-gear">
+    Create, list, and manage platform users and their assigned roles via `/admin/user/users`.
+  </Card>
+  <Card title="Transport documents" icon="file-lines">
+    Generate carta porte (terrestrial and rail) and route sheets. List and manage all existing carta porte records.
+  </Card>
+  <Card title="Transporters and drivers" icon="id-card">
+    Register and list transporters (`registroT`) and drivers (`registroC`), and manage transport contracts.
+  </Card>
+  <Card title="Service plans" icon="star">
+    Configure the service plans available to clients via the client-facing portal.
+  </Card>
+  <Card title="Banner customization" icon="image">
+    Edit the marketing banners displayed on the client portal via `/apps/custom/editar-banner`.
+  </Card>
+  <Card title="Calendar / scheduling" icon="calendar">
+    Access the operations calendar at `/comercializacion/calendar` for scheduling and planning.
+  </Card>
+  <Card title="Pricing and policies" icon="tags">
+    Manage pricing over destinations, delivery policies, and cancellation policies.
+  </Card>
+</CardGroup>
+
+## Route inventory
+
+The following routes are available exclusively (or primarily) to the Administrator role in the admin panel.
+
+### Nomenclators (`/administracion/nomencladores/*`)
+
+<Steps>
+  <Step title="Transfer origins">
+    `/administracion/nomencladores/transfer/origen` — Manage cargo origin points.
+  </Step>
+  <Step title="Transfer destinations">
+    `/administracion/nomencladores/transfer/destino` — Manage cargo destination points.
+  </Step>
+  <Step title="Transport types">
+    `/administracion/nomencladores/transfer/tipodetrasnporte` and `/administracion/nomencladores/tipoTransporte` — Manage transport type catalogue.
+  </Step>
+  <Step title="Payment types">
+    `/administracion/nomencladores/transfer/tipodepago` — Manage accepted payment methods.
+  </Step>
+  <Step title="Market types">
+    `/administracion/nomencladores/transfer/tipodemercado` — Manage market category nomenclator.
+  </Step>
+  <Step title="Additional nomenclators">
+    Provinces (`provincia`), municipalities (`municipio`), localities (`localidad`), vehicle brands (`marca`), categories (`categoria`), and models (`modelo`).
+  </Step>
+</Steps>
+
+### Cargo orders (`/comercializacion/ordenes/*`)
+
+| Route | Page title | Description |
+|---|---|---|
+| `/comercializacion/ordenes/listrordenesA` | Órdenes de Carga Todas | All cargo orders — Administrator's default landing |
+| `/comercializacion/ordenes/addordenA` | Órdenes de Carga | Create a new cargo order (modal selects modality) |
+| `/comercializacion/ordenes/addorden-aereo` | Órdenes de Carga - Aéreo | New air cargo order form |
+| `/comercializacion/ordenes/addorden-terrestre` | Órdenes de Carga - Terrestre | New land cargo order form |
+| `/comercializacion/ordenes/addorden-maritima` | Órdenes de Carga - Marítima | New maritime cargo order form |
+| `/comercializacion/ordenes/addorden-ferroviaria` | Órdenes de Carga - Ferroviaria | New rail cargo order form |
+
+When an administrator navigates to `/comercializacion/ordenes/addordenA`, a SweetAlert2 modal asks them to choose a modality before redirecting to the appropriate modality-specific form.
+
+```typescript
+// tms-front-admin/src/router/index.ts
+const inputOptions: Record<string, string> = {
+  aerea:     "Aérea",
+  terrestre: "Terrestre",
+  // maritima and ferroviaria available but currently commented out
+};
+```
+
+### Documents (`/administracion/cartaporte/*` and `/comercializacion/*`)
+
+| Route | Description |
+|---|---|
+| `/administracion/cartaporte/cartaP` | Create terrestrial carta porte |
+| `/administracion/cartaporte/cartaPF` | Create rail carta porte |
+| `/administracion/cartaporte/listacartaP` | List all carta porte records |
+| `/comercializacion/carta-porte` | Carta porte viewer |
+| `/comercializacion/hoja-de-ruta-terrestre` | Terrestrial route sheet |
+
+### Transporters and drivers
+
+| Route | Description |
+|---|---|
+| `/comercializacion/transportistas/registroT/addtrans` | Register a new transporter |
+| `/comercializacion/transportistas/registroT/listtrans` | List all transporters |
+| `/comercializacion/transportistas/registroC/addC` | Register a new driver |
+| `/comercializacion/transportistas/registroC/listC` | List all drivers |
+| `/comercializacion/transportistas/contratos/addcontratos` | Create a transport contract |
+| `/comercializacion/transportistas/contratos/listcontratos` | List all transport contracts |
+
+### Proposals and solicitudes
+
+| Route | Description |
+|---|---|
+| `/comercializacion/propuestas` | List all proposals submitted by providers (admin view) |
+| `/solicitudes/lista-propuestas-solicitudes` | List of warehouse rental solicitudes |
+
+## Backend API
+
+Administrators interact with the full backend API surface. Key privileged endpoints include:
+
+```
+GET  /roles          — List all roles (RolesController)
+GET  /cliente/all    — List all client profiles
+GET  /prestatario/all — List all provider profiles
+POST /auth/signup-admin — Create an administrator account
+```
+
+<Warning>
+  The `GET /roles` endpoint is currently not protected by `JwtGuard` in the source (`//@UseGuards(JwtGuard)` is commented out). Ensure this is secured before deploying to production.
+</Warning>

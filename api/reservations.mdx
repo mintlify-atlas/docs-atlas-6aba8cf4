@@ -1,0 +1,275 @@
+---
+title: "Reservations API — /v1/reserva CRUD and state transitions"
+description: "REST API for managing service reservations in SysCargo TMS, including creating reservations and updating their production and shipment status."
+---
+
+The reservations API manages bookings for commercial services such as vehicle orders, lodging, or logistics requests. A reservation progresses through an ordered set of states from `Ordenado` to `Entregado` or `Cancelado`. The state can be advanced explicitly using the `chage-state` endpoint, or through the specialized `producido` and `embarcado` transitions which require additional production and shipping data.
+
+## Reservation states
+
+| State | Value |
+|-------|-------|
+| Ordered | `Ordenado` |
+| In production | `En Producción` |
+| Produced | `Producido` |
+| Shipped | `Embarcado` |
+| In transit | `En Transito` |
+| Invoiced | `Facturado` |
+| Delivered | `Entregado` |
+| Cancelled | `Cancelado` |
+
+---
+
+## CRUD endpoints
+
+The reservations controller extends `BaseControllerCRUD`, providing the standard create, read, update, and delete operations.
+
+### GET /v1/reserva/all
+
+Retrieve all reservations.
+
+```bash
+curl https://api.syscargo.cu/v1/reserva/all
+```
+
+### POST /v1/reserva
+
+Create a new reservation.
+
+**Request body** (`CreateReservaDto`)
+
+<ParamField body="name" type="string" required>
+  Name associated with the reservation.
+</ParamField>
+
+<ParamField body="description" type="string" required>
+  Description or notes.
+</ParamField>
+
+<ParamField body="apellido" type="string" required>
+  Last name of the reserving party.
+</ParamField>
+
+<ParamField body="correo" type="string" required>
+  Email address of the reserving party.
+</ParamField>
+
+<ParamField body="fecha" type="string" required>
+  Reservation date string.
+</ParamField>
+
+<ParamField body="hora" type="string" required>
+  Reservation time string.
+</ParamField>
+
+<ParamField body="direccion" type="string" required>
+  Address associated with the reservation.
+</ParamField>
+
+<ParamField body="nombreSolicitante" type="string" required>
+  Full name of the requester (for service reservations).
+</ParamField>
+
+<ParamField body="correoSolicitante" type="string" required>
+  Email of the requester.
+</ParamField>
+
+<ParamField body="telefonoSolicitante" type="string" required>
+  Phone number of the requester.
+</ParamField>
+
+<ParamField body="tipoServicio" type="string" required>
+  Type of service being reserved.
+</ParamField>
+
+<ParamField body="fechaSolicitud" type="string" required>
+  Date the reservation was requested.
+</ParamField>
+
+<ParamField body="comentarios" type="string" required>
+  Additional comments.
+</ParamField>
+
+<ParamField body="user" type="string (UUID)" required>
+  UUID of the user creating the reservation.
+</ParamField>
+
+<ParamField body="comercial" type="string">
+  Optional. Reference to a commercial entity (UUID or code).
+</ParamField>
+
+<ParamField body="oferta" type="string">
+  Optional. Associated offer or deal identifier.
+</ParamField>
+
+<ParamField body="contrato" type="string">
+  Optional. Contract reference number.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/reserva \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Reserva Vehículo Pesado",
+    "description": "Reserva para transporte de mercancía general",
+    "apellido": "García",
+    "correo": "garcia@example.cu",
+    "fecha": "2026-06-01",
+    "hora": "08:00",
+    "direccion": "Av. 5ta #12, Miramar, La Habana",
+    "nombreSolicitante": "Luis García",
+    "correoSolicitante": "lgarcia@empresa.cu",
+    "telefonoSolicitante": "+5351234567",
+    "tipoServicio": "Transporte de carga",
+    "fechaSolicitud": "2026-05-20",
+    "comentarios": "Requiere vehículo con rampa",
+    "user": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+  }'
+```
+
+---
+
+### PATCH /v1/reserva (update)
+
+Update an existing reservation. Pass the reservation `id` in the body along with the fields to update.
+
+---
+
+### DELETE /v1/reserva (remove)
+
+Soft-delete a reservation. Pass the reservation `id` in the request body via a `DeleteDto`.
+
+---
+
+## State transition endpoints
+
+### PATCH /v1/reserva/producido
+
+Mark a reservation as **produced** (`Producido`). Requires vehicle identification numbers (VIN and engine number).
+
+**Request body** (`ProducidoReservaDto`)
+
+<ParamField body="id" type="string (UUID)" required>
+  UUID of the reservation to update.
+</ParamField>
+
+<ParamField body="vin" type="string" required>
+  Vehicle Identification Number.
+</ParamField>
+
+<ParamField body="motor" type="string" required>
+  Engine number of the produced vehicle.
+</ParamField>
+
+```bash
+curl -X PATCH https://api.syscargo.cu/v1/reserva/producido \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "vin": "1HGBH41JXMN109186",
+    "motor": "ENG-20240501-001"
+  }'
+```
+
+**Response** — `ReturnDto` with success status and updated reservation data.
+
+---
+
+### PATCH /v1/reserva/embarcado
+
+Mark a reservation as **shipped** (`Embarcado`). Requires bill of lading and container information.
+
+**Request body** (`EmbarcadoReservaDto`)
+
+<ParamField body="id" type="string (UUID)" required>
+  UUID of the reservation to update.
+</ParamField>
+
+<ParamField body="bl" type="string" required>
+  Bill of lading number.
+</ParamField>
+
+<ParamField body="contenedor" type="string" required>
+  Container identifier (number or code).
+</ParamField>
+
+```bash
+curl -X PATCH https://api.syscargo.cu/v1/reserva/embarcado \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "bl": "BL20260501-0042",
+    "contenedor": "MSCU1234567"
+  }'
+```
+
+**Response** — `ReturnDto` with success status and updated reservation data.
+
+---
+
+### PATCH /v1/reserva/chage-state
+
+Change a reservation to any valid state from the `StateEnum`.
+
+<Note>
+  The endpoint path is `chage-state` (not `change-state`) — this matches the source code spelling.
+</Note>
+
+**Request body** (`ChangeStateDto`)
+
+<ParamField body="id" type="string (UUID)" required>
+  UUID of the reservation to update.
+</ParamField>
+
+<ParamField body="state" type="string" required>
+  Target state. One of: `Ordenado`, `En Producción`, `Producido`, `Embarcado`, `En Transito`, `Facturado`, `Entregado`, `Cancelado`.
+</ParamField>
+
+```bash
+curl -X PATCH https://api.syscargo.cu/v1/reserva/chage-state \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+    "state": "En Transito"
+  }'
+```
+
+**Response** — `ReturnDto` with success status.
+
+---
+
+## Reservation entity fields
+
+The `Reserva` entity persists the following data:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Auto-generated primary key |
+| `apellido` | string | Last name |
+| `correo` | string | Email |
+| `fecha` | string | Reservation date |
+| `hora` | string | Reservation time |
+| `direccion` | string | Address |
+| `state` | `StateEnum` | Current lifecycle state (default: `Ordenado`) |
+| `vin` | string | Vehicle VIN (set on `producido`) |
+| `motor` | string | Engine number (set on `producido`) |
+| `bl` | string | Bill of lading (set on `embarcado`) |
+| `contenedor` | string | Container ID (set on `embarcado`) |
+| `nombreSolicitante` | string | Requester's name |
+| `correoSolicitante` | string | Requester's email |
+| `telefonoSolicitante` | string | Requester's phone |
+| `fechaSolicitud` | string | Date of original request |
+| `comentarios` | string | Additional comments |
+| `user` | User | Linked user (eager loaded) |
+| `comercial` | Comercial | Optional linked commercial entity |
+| `servicio` | Servicio | Optional linked service (eager loaded) |
+
+---
+
+## Error reference
+
+| Status | Meaning |
+|--------|---------|
+| `200 OK` | Request succeeded |
+| `400 Bad Request` | Invalid UUID, missing fields, or invalid state value |
+| `404 Not Found` | Reservation not found |

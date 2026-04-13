@@ -1,0 +1,259 @@
+---
+title: "Users and roles API — /v1/users and /v1/roles endpoints"
+description: "API endpoints for managing SysCargo TMS users and roles — create, list, edit, and delete accounts for Admin, Client, and Provider user types."
+---
+
+The users and roles API manages the accounts and access control for the three principal user types in SysCargo TMS: **Administrador** (admin), **Cliente** (client), and **Prestatario** (service provider). Users are created via the auth signup endpoints or directly through `/v1/users/adduser`. Role assignment is handled during user creation by passing a `role` UUID, or updated later via the edit endpoint.
+
+## User roles overview
+
+<CardGroup cols={3}>
+  <Card title="Administrador" icon="user-shield" href="/roles/admin">
+    Full access to all resources. Can manage users, orders, proposals, and configuration.
+  </Card>
+  <Card title="Cliente" icon="user" href="/roles/client">
+    Can create and track cargo orders. Access is scoped to their own client profile.
+  </Card>
+  <Card title="Prestatario" icon="truck" href="/roles/provider">
+    Service provider. Receives and responds to cargo and service proposals.
+  </Card>
+</CardGroup>
+
+---
+
+## User endpoints — /v1/users
+
+### GET /v1/users/all
+
+Retrieve all user accounts. Requires JWT Bearer authentication with admin privileges (`GetUserAdmin`).
+
+```bash
+curl https://api.syscargo.cu/v1/users/all \
+  -H "Authorization: Bearer <token>"
+```
+
+**Response** `200 OK` — array of `User` objects.
+
+---
+
+### POST /v1/users/adduser
+
+Create a new user account (no authentication guard on this route — intended for internal or admin use).
+
+**Request body** (`CreateUserDto`)
+
+<ParamField body="name" type="string" required>
+  First name.
+</ParamField>
+
+<ParamField body="lastname" type="string" required>
+  Last name.
+</ParamField>
+
+<ParamField body="username" type="string" required>
+  Unique login username.
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Email address (must be valid).
+</ParamField>
+
+<ParamField body="phone" type="string" required>
+  Phone number in international format.
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Strong password — minimum 8 characters, at least 1 uppercase, 1 lowercase, 1 digit, and 1 symbol.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Optional description or notes.
+</ParamField>
+
+<ParamField body="role" type="string (UUID)">
+  Optional UUID of the role to assign. Defaults to the admin role when omitted.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/users/adduser \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "María",
+    "lastname": "López",
+    "username": "mlopez",
+    "email": "mlopez@syscargo.cu",
+    "phone": "+5352345678",
+    "password": "Secure#Pass1",
+    "role": "role-uuid-for-cliente"
+  }'
+```
+
+---
+
+### POST /v1/users/adduser/out
+
+Variant of `adduser` for external (out-of-system) user creation. Accepts the same `CreateUserDto` body. No authentication guard.
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/users/adduser/out \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Pedro",
+    "lastname": "Suárez",
+    "username": "psuarez",
+    "email": "psuarez@external.cu",
+    "phone": "+5353456789",
+    "password": "ExtUser@123"
+  }'
+```
+
+---
+
+### POST /v1/users/adduser/prestatario
+
+Create a user account specifically for a service provider (prestatario). Requires JWT Bearer authentication with admin privileges.
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/users/adduser/prestatario \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Roberto",
+    "lastname": "Fernández",
+    "username": "rfernandez",
+    "email": "rf@transporte.cu",
+    "phone": "+5354567890",
+    "password": "Prest@rio9",
+    "role": "role-uuid-for-prestatario"
+  }'
+```
+
+---
+
+### GET /v1/users/:userId
+
+Retrieve a single user by UUID. Requires JWT Bearer authentication with admin privileges.
+
+```bash
+curl https://api.syscargo.cu/v1/users/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### PUT /v1/users/edit/:userId
+
+Edit an existing user. Requires JWT Bearer authentication. All fields are optional (`UpdateUserDto` is a partial of `CreateUserDto`).
+
+**Request body** (`UpdateUserDto`) — all fields optional
+
+<ParamField body="name" type="string">
+  Updated first name.
+</ParamField>
+
+<ParamField body="lastname" type="string">
+  Updated last name.
+</ParamField>
+
+<ParamField body="email" type="string">
+  Updated email address.
+</ParamField>
+
+<ParamField body="phone" type="string">
+  Updated phone number.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Updated description.
+</ParamField>
+
+<ParamField body="role" type="string (UUID)">
+  Updated role assignment.
+</ParamField>
+
+```bash
+curl -X PUT https://api.syscargo.cu/v1/users/edit/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "phone": "+5355678901",
+    "description": "Updated contact info"
+  }'
+```
+
+---
+
+### DELETE /v1/users/delete/:userId
+
+Delete a user account. Requires JWT Bearer authentication with admin privileges.
+
+```bash
+curl -X DELETE https://api.syscargo.cu/v1/users/delete/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## Roles endpoints — /v1/roles
+
+The roles controller provides read access to the available system roles. Role creation and management is currently handled at the database / service level.
+
+### GET /v1/roles
+
+List all available roles. No authentication guard on this endpoint.
+
+```bash
+curl https://api.syscargo.cu/v1/roles
+```
+
+**Response** `200 OK`
+
+```json
+[
+  {
+    "id": "uuid-for-admin",
+    "name": "Administrador",
+    "description": "Full system access"
+  },
+  {
+    "id": "uuid-for-cliente",
+    "name": "Cliente",
+    "description": "Cargo client access"
+  },
+  {
+    "id": "uuid-for-prestatario",
+    "name": "Prestatario",
+    "description": "Service provider access"
+  }
+]
+```
+
+---
+
+## User entity fields
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Auto-generated primary key |
+| `name` | string | First name |
+| `lastname` | string | Last name |
+| `username` | string | Login username |
+| `email` | string | Email address |
+| `phone` | string | Phone number |
+| `description` | string | Optional notes |
+| `photo` | string | Profile photo URL |
+| `role` | Role | Associated role (eager loaded) |
+| `isLogged` | boolean | Whether the user has an active session |
+| `comercial_code` | number | Commercial operator code |
+
+---
+
+## Error reference
+
+| Status | Meaning |
+|--------|---------|
+| `200 OK` | Request succeeded |
+| `400 Bad Request` | Validation error (weak password, invalid email, etc.) |
+| `401 Unauthorized` | Missing or invalid JWT token |
+| `403 Forbidden` | Insufficient privileges |
+| `404 Not Found` | User not found |

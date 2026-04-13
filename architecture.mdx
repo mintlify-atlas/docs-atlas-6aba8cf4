@@ -1,0 +1,158 @@
+---
+title: "SysCargo TMS: system architecture, services, and networking"
+description: "How the NestJS backend, Vue 3 admin panel, and client portal connect through Traefik, share a PostgreSQL 17 database, and authenticate with JWT."
+---
+
+SysCargo TMS is composed of five Docker services that communicate over two networks: an internal `tms-network` bridge for service-to-service traffic, and the external `proxy` network that Traefik uses to route public HTTPS requests to each container. The NestJS backend is the sole data layer; both Vue 3 frontends consume it exclusively through the REST API.
+
+## Domain structure
+
+| Domain | Service | Internal port |
+|---|---|---|
+| `api.syscargo.cu` | `backend` (NestJS) | `5000` |
+| `admin.syscargo.cu` | `front-admin` (Vue 3) | `80` |
+| `tms.syscargo.cu` | `front-cliente` (Vue 3) | `80` |
+| `tmsdb.syscargo.cu` | `adminer` (DB UI) | `8080` |
+
+<CardGroup cols={3}>
+  <Card title="NestJS Backend" icon="server" href="/api/authentication">
+    Versioned REST API (`/v1/`) on port `5000`. Handles all business logic, JWT issuance, database reads/writes, and CORS for the two frontend origins. Swagger UI at `/api`.
+  </Card>
+  <Card title="Admin Panel" icon="shield-halved" href="/roles/admin">
+    Vue 3 + Vite SPA (Bootstrap 5, Element Plus). Role-aware routing for Admin, Cliente, and Prestatario. Communicates with the backend via `VITE_API_BASE_URL`, baked in at image build time.
+  </Card>
+  <Card title="Client Portal" icon="users" href="/roles/client">
+    Vue 3 + Vite SPA (Vuetify 3, Leaflet). Public routes for services, plans, tracking (`/rastrear`), and reservations (`/reservar`). No build-time API URL injection — reads from runtime config.
+  </Card>
+</CardGroup>
+
+## Infrastructure and networking
+
+<Tabs>
+  <Tab title="Traefik routing">
+    Traefik is deployed separately and attached to the external `proxy` network. Each application container registers itself via Docker labels:
+
+    ```yaml
+    # backend (docker-compose.yml)
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.api-syscargo.rule=Host(`api.syscargo.cu`)"
+      - "traefik.http.routers.api-syscargo.entrypoints=websecure"
+      - "traefik.http.routers.api-syscargo.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.api-syscargo.middlewares=public-api@file"
+      - "traefik.http.services.api-syscargo.loadbalancer.server.port=5000"
+      - "traefik.docker.network=proxy"
+    ```
+
+    Each frontend has its own middleware chain (`public-web-tms@file`, `customer-portal-tms-admin@file`) defined in your Traefik file provider. The Adminer UI is restricted to internal-only access via the `internal-strict@file` middleware.
+  </Tab>
+  <Tab title="Docker networks">
+    ```yaml
+    networks:
+      tms-network:
+        driver: bridge   # internal — backend ↔ db ↔ frontends
+      proxy:
+        external: true   # shared with Traefik for public routing
+    ```
+
+    The `tms-db` container is connected only to `tms-network` and is never exposed to the `proxy` network, keeping the database private. The `backend`, `front-admin`, `front-cliente`, and `adminer` containers are each on both networks.
+  </Tab>
+  <Tab title="Resource limits">
+    Resource constraints are declared directly in `docker-compose.yml` to prevent any single service from starving others:
+
+    | Service | Memory limit | CPU limit |
+    |---|---|---|
+    | `tms-db` | 2 GB | 2.0 cores |
+    | `backend` | 2 GB | 2.0 cores |
+    | `front-admin` | 512 MB | 0.5 cores |
+    | `front-cliente` | 512 MB | 0.5 cores |
+  </Tab>
+</Tabs>
+
+## Database
+
+SysCargo TMS uses **PostgreSQL 17** (`postgres:17-alpine`). The database container uses a health check (`pg_isready`) that the `backend` service waits on before starting — ensuring the API never attempts to connect before the database is ready.
+
+```yaml
+healthcheck:
+  test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+  interval: 5s
+  timeout: 5s
+  retries: 10
+```
+
+Data is persisted to `./db-data` on the host. The ORM layer is **TypeORM 0.3**, configured via `ormconfig.ts` and loaded through `TypeOrmModule.forRoot(config)` in `AppModule`.
+
+## NestJS module architecture
+
+The backend is organized into feature modules, each encapsulating its own controllers, services, and TypeORM entities. All modules are registered in `AppModule` (`src/app.module.ts`).
+
+<Accordion title="Core infrastructure modules">
+  - **ConfigModule** — loads `.env.{NODE_ENV}` using `@nestjs/config`; marked `isGlobal: true`
+  - **TypeOrmModule** — database connection via `ormconfig.ts`
+  - **JwtModule** — registers the JWT secret from `JWT_SECRET_KEY`
+  - **AuthModule** — login, token issuance, and Passport strategy wiring
+  - **UserModule** / **UserRolesModule** / **RolesModule** — user management and RBAC
+  - **TrazasModule** — audit trail logging across all entity mutations
+  - **NotificationsModule** — in-app notification delivery
+  - **ConfiguracionModule** / **SettingsModule** — application-level settings
+</Accordion>
+
+<Accordion title="Geography and address modules">
+  - **CountryModule**, **ProvinceModule**, **MunicipalityModule** — hierarchical geography
+  - **LocalityModule**, **AddressDetailsModule** — fine-grained address data
+</Accordion>
+
+<Accordion title="Cargo and commercial modules">
+  - **CargaModule** — core cargo order entity and lifecycle
+  - **DoccargaModule** — documents attached to cargo orders
+  - **ReservaModule** — reservations submitted by clients
+  - **ProposalsModule** — provider proposals on cargo orders
+  - **ProposalsAlquilerModule** — rental/charter-specific proposals
+  - **ProposalsServicesModule** — service-type proposals
+  - **SolicitudesModule** — requests submitted through the client portal
+  - **PeticionModule** — client petitions workflow
+  - **ComercialModule** — commercial management
+  - **CalendarModule** — scheduling and calendar views
+</Accordion>
+
+<Accordion title="Service plan and provider modules">
+  - **PlanesModule** — service plan definitions
+  - **PlanServicioClienteModule** — plans assigned to clients
+  - **PlanServicioPrestatarioModule** — plans assigned to providers
+  - **PrestatarioModule** — provider (prestatario) entity management
+  - **PrestatarioservModule** — provider service offerings
+  - **ServicioModule** — service catalog
+</Accordion>
+
+<Accordion title="Nomenclator modules">
+  - **OrigenModule** / **DestinoModule** — origin and destination reference data
+  - **TipoviajeModule** — trip types (air, land, sea, rail)
+  - **TipotransporteModule** — transport types
+  - **TipomercadoModule** — market types
+  - **TipopagoModule** — payment types
+  - **ModalidadModule** — freight modalities
+  - **TipoUmModule** / **UmModule** — unit-of-measure types
+  - **ProveedorModule** — supplier catalog
+  - **CustomerModule** / **ClientModule** — client and customer entities
+  - **CustomerCuentaModule** / **CuentaBancariaModule** — banking and account data
+  - **PagoModule** — payment records
+</Accordion>
+
+## JWT authentication flow
+
+The backend issues JWTs signed with `JWT_SECRET_KEY` via `@nestjs/jwt` and `passport-jwt`. The admin panel stores tokens as cookies (`refresh_token`, `userData`) managed by `vue3-cookies`. The auth guard on the Vue Router reads the `refresh_token` cookie on every navigation; if absent, the user is redirected to `/sign-in`.
+
+CORS is explicitly configured in `main.ts` to allow requests only from the two known frontend origins:
+
+```typescript
+app.enableCors({
+  origin: ['https://admin.syscargo.cu', 'https://tms.syscargo.cu'],
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Accept', 'Authorization'],
+});
+```
+
+All API routes are prefixed with `/v1/` (`app.setGlobalPrefix('v1')`). Request bodies are accepted up to **20 MB** to support document and image uploads attached to cargo orders.
+
+For details on obtaining and using tokens, see [API Authentication](/api/authentication).

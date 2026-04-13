@@ -1,97 +1,71 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
+title: "SysCargo TMS: Multi-modal cargo logistics platform"
+description: "SysCargo TMS is a full-stack Transportation Management System for managing air, ground, rail, and maritime cargo orders with client and admin portals."
 ---
 
-## Setting up
+SysCargo TMS is a complete Transportation Management System built for logistics operators, cargo clients, and service providers. Manage cargo orders across multiple transport modes — air, ground, rail, and maritime — track shipments in real time, coordinate with providers through a proposal system, and generate official transport documents, all from a unified platform.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Create your first cargo order and explore the platform in minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Architecture Overview" icon="sitemap" href="/architecture">
+    Understand how the backend, admin panel, and client portal fit together
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Core Features" icon="boxes-stacked" href="/features/cargo-orders">
+    Explore cargo orders, shipment tracking, proposals, and service plans
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/authentication">
+    Integrate with the SysCargo REST API using JWT authentication
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## Platform overview
 
-Everything you need to create world-class documentation.
+SysCargo TMS consists of three interconnected components working together to serve every stakeholder in the cargo lifecycle.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
+<CardGroup cols={3}>
+  <Card title="Client Portal" icon="user" href="/roles/client">
+    End customers browse services, create cargo requests, track shipments, and manage reservations
   </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
+  <Card title="Admin Panel" icon="gauge" href="/roles/admin">
+    Operations staff manage all cargo orders, assign providers, generate documents, and configure the platform
   </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
+  <Card title="Provider Dashboard" icon="truck" href="/roles/provider">
+    Service providers (prestatarios) view cargo proposals, submit bids, and track assigned shipments
   </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+</CardGroup>
 
-## Need inspiration?
+## Get started
 
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+<Steps>
+  <Step title="Deploy the platform">
+    Launch all services with Docker Compose — PostgreSQL database, NestJS backend, admin panel, and client portal are all configured in a single `docker-compose.yml`.
+  </Step>
+  <Step title="Configure your environment">
+    Set your database credentials, JWT secret, and API URLs in the environment file. The backend starts on port 5000.
+  </Step>
+  <Step title="Sign in to the admin panel">
+    Access the admin panel and sign in with your administrator credentials to start configuring nomenclators (origins, destinations, transport types) and service plans.
+  </Step>
+  <Step title="Create your first cargo order">
+    Navigate to **Comercialización → Órdenes** and create a new cargo order. Choose a transport modality (air, ground, rail, or maritime), fill in shipper and recipient details, then submit for provider proposals.
+  </Step>
+</Steps>
+
+## Key capabilities
+
+<CardGroup cols={2}>
+  <Card title="Multi-modal cargo orders" icon="plane-departure" href="/features/cargo-orders">
+    Create and manage orders for air, ground, rail, and maritime transport with full lifecycle tracking
+  </Card>
+  <Card title="Real-time shipment tracking" icon="location-dot" href="/features/shipment-tracking">
+    Follow every cargo order through 13 status stages from draft to delivered
+  </Card>
+  <Card title="Provider proposal system" icon="handshake" href="/features/proposals">
+    Providers submit competitive proposals; administrators and clients accept the best offer
+  </Card>
+  <Card title="Service plans" icon="list-check" href="/features/service-plans">
+    Manage subscription tiers for clients and providers with configurable service bundles
+  </Card>
+</CardGroup>

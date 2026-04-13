@@ -1,0 +1,413 @@
+---
+title: "Cargo orders API — /v1/carga endpoints and lifecycle"
+description: "REST API endpoints for creating, updating, tracking, and managing cargo orders in SysCargo TMS. All endpoints require JWT Bearer authentication."
+---
+
+The cargo orders API is the core of SysCargo TMS. It exposes full lifecycle management for freight orders: creation, editing, state advancement, cancellation, reprogramming, and proof-of-delivery capture. All endpoints (except `GET /v1/carga/all-public`) require a valid JWT Bearer token in the `Authorization` header. The order state machine progresses through the statuses defined in `CargaStatus`.
+
+## Order lifecycle states
+
+| State | Value |
+|-------|-------|
+| Draft | `borrador` |
+| Pending proposals | `propuestas_pendientes` |
+| Proposed | `propuesto` |
+| Proposal accepted | `propuesta_aceptada` |
+| Assigned | `asignado` |
+| Ready for pickup | `listo_para_recoger` |
+| Picked up | `recogido` |
+| In transit | `en_transito` |
+| Arrived at hub | `llegado_al_destino` |
+| Out for delivery | `en_reparto_final` |
+| Delivered | `entregado` |
+| Rescheduled | `reprogramado` |
+| Cancelled | `cancelado` |
+
+---
+
+## Listing endpoints
+
+### GET /v1/carga/all
+
+List all cargo orders. Requires JWT Bearer authentication.
+
+```bash
+curl https://api.syscargo.cu/v1/carga/all \
+  -H "Authorization: Bearer <token>"
+```
+
+### GET /v1/carga/all-public
+
+List all cargo orders — no authentication required. Useful for public-facing shipment status pages.
+
+```bash
+curl https://api.syscargo.cu/v1/carga/all-public
+```
+
+### GET /v1/carga/me
+
+Return only the orders belonging to the authenticated user's linked client profile.
+
+```bash
+curl https://api.syscargo.cu/v1/carga/me \
+  -H "Authorization: Bearer <token>"
+```
+
+### GET /v1/carga/client/:clientId
+
+Return all orders for a specific client. Admin users can query any client; a client user may only query their own `clientId`.
+
+```bash
+curl https://api.syscargo.cu/v1/carga/client/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>"
+```
+
+### GET /v1/carga/:id
+
+Retrieve a single cargo order by UUID. Only the order owner or an admin may access it.
+
+```bash
+curl https://api.syscargo.cu/v1/carga/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## Create and update
+
+### POST /v1/carga
+
+Create a new cargo order. A client user creates the order for themselves. An admin may pass `clientId` in the body to create on behalf of another client.
+
+**Request body** (`CreateCargaDto`)
+
+<ParamField body="remitente_dni" type="string">
+  Sender's ID number.
+</ParamField>
+
+<ParamField body="remitente_nombre" type="string">
+  Sender's full name.
+</ParamField>
+
+<ParamField body="direccion" type="string">
+  Pickup/sender address.
+</ParamField>
+
+<ParamField body="emisor_dni" type="string">
+  Emitter/issuer ID number.
+</ParamField>
+
+<ParamField body="emisor_nombre" type="string">
+  Emitter's full name.
+</ParamField>
+
+<ParamField body="emisor_direccion" type="string">
+  Emitter's address.
+</ParamField>
+
+<ParamField body="cant_bultos" type="number">
+  Number of packages/parcels.
+</ParamField>
+
+<ParamField body="peso_total" type="number">
+  Total weight (kg).
+</ParamField>
+
+<ParamField body="vol_bulto" type="number">
+  Volume per package (m³).
+</ParamField>
+
+<ParamField body="autorizado_recoger" type="string">
+  Name of the person authorized to collect the cargo.
+</ParamField>
+
+<ParamField body="tipo_carga" type="string">
+  Cargo type. One of: `Carga Completa`, `Contenedor`, `Paletizada`, `Carga agrupada(miscelanias)`, `Carga agrupada(Medicinas)`, `Carga agrupada(Ferreteria)`.
+</ParamField>
+
+<ParamField body="origen_string" type="string">
+  Origin location as a free-text string.
+</ParamField>
+
+<ParamField body="destino_string" type="string">
+  Destination location as a free-text string.
+</ParamField>
+
+<ParamField body="precio" type="number">
+  Total price (min 0.1).
+</ParamField>
+
+<ParamField body="tarifabase" type="number">
+  Base tariff rate (min 0.1).
+</ParamField>
+
+<ParamField body="volumen" type="number">
+  Total volume (min 0.1).
+</ParamField>
+
+<ParamField body="impuesto" type="number">
+  Tax amount (min 0.1).
+</ParamField>
+
+<ParamField body="comision" type="number">
+  Commission amount (min 0.1).
+</ParamField>
+
+<ParamField body="via" type="string">
+  Transport mode. One of: `maritima`, `aerea`, `terrestre`, `ferroviaria`, `multimodal`.
+</ParamField>
+
+<ParamField body="clientId" type="string (UUID)">
+  Optional. Admin only — UUID of the client to create the order for.
+</ParamField>
+
+<ParamField body="fecha_emision" type="string (ISO date)">
+  Optional. Emission date in ISO 8601 format.
+</ParamField>
+
+<ParamField body="no_orden" type="string">
+  Optional. Order reference number.
+</ParamField>
+
+<ParamField body="nombre_destinatario" type="string">
+  Optional. Recipient's name.
+</ParamField>
+
+<ParamField body="nombre_buque" type="string">
+  Optional. Vessel name (maritime shipments).
+</ParamField>
+
+<ParamField body="bl_no" type="string">
+  Optional. Bill of lading number.
+</ParamField>
+
+<ParamField body="conductor_carnet_no" type="string">
+  Optional. Driver's license/ID number.
+</ParamField>
+
+<Accordion title="Full list of optional fields">
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `order_id` | string | Internal order identifier |
+| `carga_serie` | string | Series number (unique) |
+| `comprador_interno` | string | Internal buyer reference |
+| `autorizado_lugar` | string | Authorized collection location |
+| `fecha_autorizada` | string (ISO) | Authorized collection date |
+| `representante_nombre` | string | Representative name |
+| `representante_carnet` | string | Representative ID number |
+| `representante_cargo` | string | Representative role/title |
+| `firma` | string | Signature (text or base64) |
+| `tipo_producto` | string | Product type description |
+| `contenedor_siglas` | string | Container abbreviation/code |
+| `mfto_no` | string | Manifest number |
+| `dm_no` | string | DM document number |
+| `vehiculo_pertenece_a` | string | Vehicle owner |
+| `conducido_por` | string | Driver name |
+| `chapa_no` | string | Vehicle plate number |
+| `lot_no` | string | Lot number |
+| `hoja_ruta_no` | string | Route sheet number |
+| `carta_porte_no` | string | Bill of lading (terrestrial) |
+| `chapa_tractivo_no` | string | Tractor plate number |
+| `remolque_no` | string | Trailer number |
+| `licencia_conduccion_no` | string | Driver's licence number |
+| `basificado_en` | string | Basification observation |
+
+</Accordion>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/carga \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "remitente_dni": "98765432A",
+    "remitente_nombre": "Juan García",
+    "direccion": "Calle 23 #456, La Habana",
+    "emisor_dni": "12345678B",
+    "emisor_nombre": "Empresa Exportadora SA",
+    "cant_bultos": 10,
+    "peso_total": 250.5,
+    "vol_bulto": 0.8,
+    "autorizado_recoger": "Pedro Martínez",
+    "tipo_carga": "Paletizada",
+    "origen_string": "La Habana",
+    "destino_string": "Santiago de Cuba",
+    "precio": 1500.00,
+    "tarifabase": 1200.00,
+    "volumen": 8.0,
+    "impuesto": 150.00,
+    "comision": 150.00,
+    "via": "terrestre"
+  }'
+```
+
+**Response** `201 Created` — returns the created `Carga` object.
+
+---
+
+### PUT /v1/carga/:id
+
+Update an existing cargo order. Owner or admin only. Accepts the same fields as `CreateCargaDto` (all optional via `UpdateCargaDto`), plus an optional `clientId` for admin reassignment.
+
+```bash
+curl -X PUT https://api.syscargo.cu/v1/carga/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "peso_total": 300.0,
+    "cant_bultos": 12
+  }'
+```
+
+---
+
+### DELETE /v1/carga/:id
+
+Delete a cargo order. Owner or admin only. Returns `204 No Content` on success.
+
+```bash
+curl -X DELETE https://api.syscargo.cu/v1/carga/a1b2c3d4-e5f6-7890-abcd-ef1234567890 \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+## State transitions
+
+### POST /v1/carga/:id/cancel
+
+Cancel a cargo order with a mandatory reason. Sets status to `cancelado`.
+
+**Request body** (`CancelDto`)
+
+<ParamField body="reason" type="string" required>
+  Reason for cancellation.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/carga/a1b2c3d4-e5f6-7890-abcd-ef1234567890/cancel \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "reason": "Client requested cancellation due to route unavailability." }'
+```
+
+---
+
+### POST /v1/carga/:id/reprogram
+
+Reschedule a cargo order to a new date, with a reason. Sets status to `reprogramado`.
+
+**Request body** (`ReprogramDto`)
+
+<ParamField body="date" type="string (ISO date)" required>
+  New scheduled date in ISO 8601 format.
+</ParamField>
+
+<ParamField body="reason" type="string" required>
+  Reason for rescheduling.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/carga/a1b2c3d4-e5f6-7890-abcd-ef1234567890/reprogram \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "date": "2026-05-15T08:00:00Z",
+    "reason": "Vehicle maintenance required before departure."
+  }'
+```
+
+---
+
+### PUT|PATCH /v1/carga/:id/advance
+
+Flexible state advancement endpoint. Accepts JSON or `multipart/form-data`.
+
+- **No body** — advance to the next logical state automatically.
+- **`{ "status": "entregado" }`** with multipart and `dni_front`/`dni_back` files — marks as delivered with file upload.
+- **`{ "status": "reprogramado", "date": "...", "reason": "..." }`** — delegates to reprogram logic.
+- **`{ "status": "cancelado", "reason": "..." }`** — delegates to cancel logic.
+- **`{ "status": "<any_status>" }`** — forces an arbitrary status if the user has permission.
+
+```bash
+curl -X PATCH https://api.syscargo.cu/v1/carga/a1b2c3d4-e5f6-7890-abcd-ef1234567890/advance \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "note": "Cargo picked up from warehouse." }'
+```
+
+---
+
+## Proof of Delivery
+
+### POST /v1/carga/:id/deliver
+
+Mark a cargo order as delivered by uploading DNI front/back images as multipart files. Sets status to `entregado`.
+
+**Form fields**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `dni_front` | file | Photo of DNI front side (max 5 MB) |
+| `dni_back` | file | Photo of DNI back side (max 5 MB) |
+| `pod_signed` | string (`"true"`/`"false"`) | Whether recipient signed physically |
+| `signatureConfirmed` | string (`"true"`/`"false"`) | Whether signature was confirmed |
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/carga/a1b2c3d4-e5f6-7890-abcd-ef1234567890/deliver \
+  -H "Authorization: Bearer <token>" \
+  -F "dni_front=@/path/to/front.jpg" \
+  -F "dni_back=@/path/to/back.jpg" \
+  -F "pod_signed=true" \
+  -F "signatureConfirmed=true"
+```
+
+---
+
+### POST /v1/carga/:id/deliver-base64
+
+Mark a cargo order as delivered using base64-encoded images in a JSON body. Useful for browser or mobile clients that have captured images as data URLs.
+
+**Request body** (`DeliverBase64Dto`)
+
+<ParamField body="dni_front_base64" type="string" required>
+  Front side of the recipient's ID as a base64 data URL. Example: `data:image/webp;base64,...`
+</ParamField>
+
+<ParamField body="dni_back_base64" type="string" required>
+  Back side of the recipient's ID as a base64 data URL.
+</ParamField>
+
+<ParamField body="pod_signed" type="boolean" required>
+  Whether the recipient signed physically.
+</ParamField>
+
+<ParamField body="signatureConfirmed" type="boolean">
+  Optional confirmation that the signature was verified.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/carga/a1b2c3d4-e5f6-7890-abcd-ef1234567890/deliver-base64 \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "dni_front_base64": "data:image/webp;base64,/9j/4AAQSkZJRgAB...",
+    "dni_back_base64": "data:image/webp;base64,/9j/4AAQSkZJRgAB...",
+    "pod_signed": true,
+    "signatureConfirmed": true
+  }'
+```
+
+---
+
+## Error reference
+
+| Status | Meaning |
+|--------|---------|
+| `200 OK` | Request succeeded |
+| `201 Created` | Order created successfully |
+| `204 No Content` | Order deleted |
+| `400 Bad Request` | Missing required fields (e.g. `reason` for cancel) |
+| `401 Unauthorized` | Missing or invalid JWT token |
+| `403 Forbidden` | Authenticated user does not own the resource |
+| `404 Not Found` | Order ID not found |

@@ -1,0 +1,205 @@
+---
+title: "Authentication API — sign in, sign up, and token management"
+description: "How to authenticate with SysCargo TMS API using JWT tokens. Obtain access tokens via POST /v1/auth/signin and use them as Bearer tokens."
+---
+
+The SysCargo TMS API uses **JWT (JSON Web Token)** based authentication. To access protected endpoints you must first obtain an access token by calling `POST /v1/auth/signin` with valid credentials. Include the token in the `Authorization` header of every subsequent request using the `Bearer` scheme: `Authorization: Bearer <token>`. Tokens can be validated and sessions can be terminated via the dedicated endpoints described below.
+
+## Endpoints
+
+<CardGroup cols={2}>
+  <Card title="Sign up" icon="user-plus" href="/api/authentication">
+    Register a new user account
+  </Card>
+  <Card title="Sign in" icon="key" href="/api/authentication">
+    Authenticate and receive a JWT token
+  </Card>
+  <Card title="Log out" icon="arrow-right-from-bracket" href="/api/authentication">
+    Invalidate the current session
+  </Card>
+  <Card title="Token check" icon="shield-check" href="/api/authentication">
+    Verify whether a token is still valid
+  </Card>
+</CardGroup>
+
+---
+
+### POST /v1/auth/signup
+
+Register a new standard user account. Returns the created user object on success.
+
+**Request body** (`CreateUserDto`)
+
+<ParamField body="name" type="string" required>
+  First name of the user.
+</ParamField>
+
+<ParamField body="lastname" type="string" required>
+  Last name of the user.
+</ParamField>
+
+<ParamField body="username" type="string" required>
+  Unique username (login handle).
+</ParamField>
+
+<ParamField body="email" type="string" required>
+  Valid email address.
+</ParamField>
+
+<ParamField body="phone" type="string" required>
+  Phone number in international format (validated by `IsPhoneNumber`).
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  Strong password — minimum 8 characters, at least 1 uppercase, 1 lowercase, 1 number, and 1 symbol.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Optional free-text description for the user.
+</ParamField>
+
+<ParamField body="role" type="string (UUID)">
+  Optional UUID of a role to assign. If omitted the default Admin role is used.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/auth/signup \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Carlos",
+    "lastname": "Pérez",
+    "username": "cperez",
+    "email": "carlos@example.cu",
+    "phone": "+5351234567",
+    "password": "P@ssw0rd!"
+  }'
+```
+
+---
+
+### POST /v1/auth/signup-admin
+
+Register a new administrator user. Accepts the same `CreateUserDto` body as `/signup`. Use this endpoint to bootstrap admin accounts.
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/auth/signup-admin \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Admin",
+    "lastname": "Root",
+    "username": "adminroot",
+    "email": "admin@syscargo.cu",
+    "phone": "+5357654321",
+    "password": "Adm1n@Root!"
+  }'
+```
+
+---
+
+### POST /v1/auth/signin
+
+Authenticate with email and password. Returns a JWT access token on success.
+
+**Request body** (`AuthDto`)
+
+<ParamField body="username" type="string" required>
+  The user's registered email address (field is named `username` in the DTO).
+</ParamField>
+
+<ParamField body="password" type="string" required>
+  The user's password.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/auth/signin \
+  -H "Content-Type: application/json" \
+  -d '{
+    "username": "carlos@example.cu",
+    "password": "P@ssw0rd!"
+  }'
+```
+
+**Successful response** `200 OK`
+
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+}
+```
+
+**Error response** `401 Unauthorized`
+
+```json
+{
+  "statusCode": 401,
+  "message": "Unauthorized"
+}
+```
+
+<Note>
+  All subsequent requests to protected endpoints must include the token in the
+  `Authorization` header:
+  ```
+  Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+  ```
+</Note>
+
+---
+
+### POST /v1/auth/log-out
+
+Invalidate the current user session. Requires a valid JWT Bearer token. The user's `isLogged` flag is set to `false`.
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/auth/log-out \
+  -H "Authorization: Bearer <token>"
+```
+
+---
+
+### POST /v1/auth/is-token-expired
+
+Check whether a given JWT token is still valid without making an authenticated request. Returns a boolean or expiry information.
+
+**Request body** (`TokenDto`)
+
+<ParamField body="token" type="string" required>
+  The JWT token string to validate.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/auth/is-token-expired \
+  -H "Content-Type: application/json" \
+  -d '{
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+  }'
+```
+
+---
+
+### POST /v1/auth/logged-out *(admin)*
+
+Admin-level endpoint for forcing a session termination by user ID. Requires JWT Bearer authentication and admin privileges.
+
+**Request body** (`LogOutDto`)
+
+<ParamField body="id" type="string (UUID)" required>
+  UUID of the user whose session should be terminated.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/auth/logged-out \
+  -H "Authorization: Bearer <token>" \
+  -H "Content-Type: application/json" \
+  -d '{ "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890" }'
+```
+
+---
+
+## Error reference
+
+| Status | Meaning |
+|--------|---------|
+| `200 OK` | Request succeeded |
+| `401 Unauthorized` | Missing or invalid credentials / token |
+| `400 Bad Request` | Validation error in request body |

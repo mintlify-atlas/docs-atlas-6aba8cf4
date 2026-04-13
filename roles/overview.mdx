@@ -1,0 +1,114 @@
+---
+title: "User roles overview: Admin, Client, and Prestatario"
+description: "Overview of the three user roles in SysCargo TMS — Administrator, Client, and Provider (Prestatario) — their default views, and a full capability comparison."
+---
+
+SysCargo TMS controls access through three distinct roles stored in the `roles` table and eagerly loaded on every authenticated `User` entity. Each role unlocks a different view of the platform: administrators manage the full operation, clients self-serve cargo orders and reservations, and providers (prestatarios) respond to proposals. The role is embedded in the `userData` cookie after sign-in and drives the initial redirect the router performs on every page load.
+
+<CardGroup cols={3}>
+  <Card
+    title="Administrator"
+    icon="shield-halved"
+    href="/roles/admin"
+  >
+    Full platform access: nomenclators, all cargo orders, users, transporters, documents, and platform settings.
+  </Card>
+  <Card
+    title="Client"
+    icon="user"
+    href="/roles/client"
+  >
+    Self-service portal to browse services, place cargo orders, submit peticiones, and track shipments.
+  </Card>
+  <Card
+    title="Provider (Prestatario)"
+    icon="truck"
+    href="/roles/provider"
+  >
+    Responds to cargo proposals, submits service solicitudes, and manages assigned shipments.
+  </Card>
+</CardGroup>
+
+## Role-based redirect logic
+
+When a user navigates to `/` or `/dashboard`, the admin panel router reads the `userData` cookie and redirects to the role's default landing route. Unauthenticated users are sent to `/sign-in`.
+
+```typescript
+// tms-front-admin/src/router/index.ts
+redirect: () => {
+  const token   = cookies.get("refresh_token");
+  const userJson = cookies.get("userData");
+
+  if (!token) return "/sign-in";
+
+  if (userJson?.role === "Prestatario")
+    return "/comercializacion/ordenes/listrordenesPrestatario";
+
+  if (userJson?.role === "Cliente")
+    return "/comercializacion/ordenes/listrordenesCliente";
+
+  // Default — Administrator
+  return "/comercializacion/ordenes/listrordenesA";
+}
+```
+
+| Role | Role value in cookie | Default landing route |
+|---|---|---|
+| Administrator | *(default / any other value)* | `/comercializacion/ordenes/listrordenesA` |
+| Client | `Cliente` | `/comercializacion/ordenes/listrordenesCliente` |
+| Provider | `Prestatario` | `/comercializacion/ordenes/listrordenesPrestatario` |
+
+<Note>
+  The same redirect guard is applied at both the root `/` route and the named `dashboard` route, so bookmarking either always lands on the correct role view.
+</Note>
+
+## Capability comparison
+
+<Accordion title="What can each role do?">
+
+| Capability | Administrator | Client | Provider |
+|---|:---:|:---:|:---:|
+| View all cargo orders | ✓ | — | — |
+| View own cargo orders | ✓ | ✓ | — |
+| Create cargo orders | ✓ | — | — |
+| Submit peticiones (requests) | — | ✓ | — |
+| View cargo proposals | ✓ | — | ✓ |
+| Submit service solicitudes | — | — | ✓ |
+| Manage nomenclators | ✓ | — | — |
+| Manage users and roles | ✓ | — | — |
+| Generate carta porte / route documents | ✓ | — | — |
+| Configure service plans | ✓ | — | — |
+| Manage transporters and drivers | ✓ | — | — |
+| Customize banners | ✓ | — | — |
+| Calendar / scheduling | ✓ | — | — |
+| Browse services catalog | — | ✓ | — |
+| Make reservations | — | ✓ | — |
+| Track shipments | — | ✓ | — |
+
+</Accordion>
+
+## Data model
+
+Roles are managed through the `roles` NestJS module. The `Role` entity has a `name` and `description` column and a one-to-many relation to `User`. Users carry their role eagerly, making it available on every authenticated request without an extra database round-trip.
+
+```typescript
+// tms-backend/src/roles/entities/role.entity.ts
+@Entity('roles')
+export class Role extends BasicEntity {
+  @Column({ nullable: true })
+  name: string;
+
+  @Column({ nullable: true })
+  description: string;
+
+  @OneToMany(() => User, (user) => user.role)
+  users: User[];
+}
+```
+
+```typescript
+// tms-backend/src/user/entities/user.entity.ts
+@ManyToOne(() => Role, (role) => role.users, { eager: true })
+@JoinColumn({ name: 'role' })
+role: Role;
+```

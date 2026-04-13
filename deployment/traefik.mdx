@@ -1,0 +1,151 @@
+---
+title: "Traefik reverse proxy setup for SysCargo TMS services"
+description: "How SysCargo TMS uses Traefik for HTTPS routing, Let's Encrypt TLS termination, and per-service security middlewares across its four public domains."
+---
+
+SysCargo TMS relies on a pre-running Traefik instance as its edge router. Traefik handles inbound HTTPS traffic, terminates TLS using Let's Encrypt certificates, and forwards requests to the appropriate container based on the requested hostname. Each service declares its own routing rules and middleware through Docker labels — Traefik discovers these automatically without requiring manual configuration changes each time a container starts.
+
+## How it works
+
+Traefik watches the Docker socket for containers that have `traefik.enable=true` and reads their labels to build routing rules dynamically. SysCargo TMS uses an external Docker network called `proxy` that both Traefik and the application containers share. Traffic flows like this:
+
+```
+Internet → Traefik (proxy network) → Container (tms-network + proxy)
+```
+
+The `tms-network` is an internal bridge network used for service-to-service communication (for example, `backend` to `tms-db`). The `proxy` network is the shared external network through which Traefik reaches each public-facing container.
+
+## Domain routing table
+
+| Domain | Service | Container port | Middleware |
+|---|---|---|---|
+| `api.syscargo.cu` | `backend` | 5000 | `public-api@file` |
+| `tms.syscargo.cu` | `front-cliente` | 80 | `public-web-tms@file` |
+| `admin.syscargo.cu` | `front-admin` | 80 | `customer-portal-tms-admin@file` |
+| `tmsdb.syscargo.cu` | `adminer` | 8080 | `internal-strict@file` |
+
+All four routes use the `websecure` entrypoint (HTTPS/443) with TLS certificates issued by Let's Encrypt using the `letsencrypt` cert resolver.
+
+## Traefik labels by service
+
+### backend — `api.syscargo.cu`
+
+The NestJS API is exposed on port 5000. Traefik routes all requests to `api.syscargo.cu` to this container and applies the `public-api@file` middleware chain.
+
+```yaml
+labels:
+  - "traefik.enable=true"
+  - "traefik.http.routers.api-syscargo.rule=Host(`api.syscargo.cu`)"
+  - "traefik.http.routers.api-syscargo.entrypoints=websecure"
+  - "traefik.http.routers.api-syscargo.tls.certresolver=letsencrypt"
+  - "traefik.http.routers.api-syscargo.middlewares=public-api@file"
+  - "traefik.http.services.api-syscargo.loadbalancer.server.port=5000"
+  - "traefik.docker.network=proxy"
+```
+
+### front-cliente — `tms.syscargo.cu`
+
+The client-facing Vue SPA is served by Nginx on port 80 inside the container. Traefik applies the `public-web-tms@file` middleware chain to all requests on this domain.
+
+```yaml
+labels:
+  - "traefik.enable=true"
+  - "traefik.http.routers.syscargo.rule=Host(`tms.syscargo.cu`)"
+  - "traefik.http.routers.syscargo.entrypoints=websecure"
+  - "traefik.http.routers.syscargo.tls.certresolver=letsencrypt"
+  - "traefik.http.routers.syscargo.middlewares=public-web-tms@file"
+  - "traefik.http.services.syscargo.loadbalancer.server.port=80"
+  - "traefik.docker.network=proxy"
+```
+
+### front-admin — `admin.syscargo.cu`
+
+The admin panel Vue SPA uses the same Nginx setup. It applies the `customer-portal-tms-admin@file` middleware chain, which can enforce stricter access controls appropriate for an administrative interface.
+
+```yaml
+labels:
+  - "traefik.enable=true"
+  - "traefik.http.routers.admintms.rule=Host(`admin.syscargo.cu`)"
+  - "traefik.http.routers.admintms.entrypoints=websecure"
+  - "traefik.http.routers.admintms.tls.certresolver=letsencrypt"
+  - "traefik.http.routers.admintms.middlewares=customer-portal-tms-admin@file"
+  - "traefik.http.services.admintms.loadbalancer.server.port=80"
+  - "traefik.docker.network=proxy"
+```
+
+### adminer — `tmsdb.syscargo.cu`
+
+<Warning>
+  Adminer is exposed at `https://tmsdb.syscargo.cu` and provides direct read/write access to the PostgreSQL database. The `internal-strict@file` middleware is the only barrier between the internet and your database. Ensure this middleware enforces IP allowlisting or strong authentication. Remove this service from the Compose file entirely if database browser access is not needed in production.
+</Warning>
+
+```yaml
+labels:
+  - "traefik.enable=true"
+  - "traefik.http.routers.tmsdb.rule=Host(`tmsdb.syscargo.cu`)"
+  - "traefik.http.routers.tmsdb.entrypoints=websecure"
+  - "traefik.http.routers.tmsdb.tls.certresolver=letsencrypt"
+  - "traefik.http.routers.tmsdb.middlewares=internal-strict@file"
+  - "traefik.http.services.tmsdb.loadbalancer.server.port=8080"
+  - "traefik.docker.network=proxy"
+```
+
+## Middlewares
+
+All middleware definitions referenced in the labels above use the `@file` provider, meaning they are defined in your Traefik static or dynamic configuration files — not inside `docker-compose.yml`. You must define these middlewares in your Traefik configuration before starting the TMS stack.
+
+| Middleware | Used by | Typical purpose |
+|---|---|---|
+| `public-api@file` | `backend` | Rate limiting, security headers for public API traffic |
+| `public-web-tms@file` | `front-cliente` | Security headers, gzip compression for client portal |
+| `customer-portal-tms-admin@file` | `front-admin` | Security headers, optional IP restriction for admin portal |
+| `internal-strict@file` | `adminer` | IP allowlisting or basic auth to restrict database access |
+
+<Note>
+  Traefik will silently fail to apply routing rules if a referenced middleware does not exist in your Traefik configuration. Always verify your middleware definitions are loaded correctly before relying on them for security.
+</Note>
+
+## External proxy network requirement
+
+SysCargo TMS does not manage the `proxy` network — it must already exist as an external Docker network before you start the stack.
+
+```bash
+# Create the external proxy network (run once on the host)
+docker network create proxy
+```
+
+Traefik itself must also be running and attached to the `proxy` network. The network is declared in `docker-compose.yml` as external:
+
+```yaml
+networks:
+  tms-network:
+    driver: bridge
+  proxy:
+    external: true
+```
+
+<Info>
+  If Traefik is not running or the `proxy` network does not exist, `docker compose up` will fail with a network error. Start Traefik first, then start the TMS stack.
+</Info>
+
+## Security hardening
+
+Every container in the stack sets `no-new-privileges: true` in its `security_opt` configuration. This Linux kernel option prevents containerized processes from gaining additional privileges through `setuid` binaries or file capabilities after the container starts, reducing the blast radius of a container escape.
+
+```yaml
+security_opt:
+  - no-new-privileges:true
+```
+
+This option is applied to all five services: `tms-db`, `adminer`, `backend`, `front-cliente`, and `front-admin`.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Docker Compose deployment" icon="docker" href="/deployment/docker">
+    Run the full stack once Traefik is in place.
+  </Card>
+  <Card title="Environment variables" icon="key" href="/deployment/environment">
+    Configure the secrets and settings required by each service.
+  </Card>
+</CardGroup>

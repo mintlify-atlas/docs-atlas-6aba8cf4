@@ -1,0 +1,299 @@
+---
+title: "Service plans API — /v1/planes and plan-servicio endpoints"
+description: "API reference for service plan management in SysCargo TMS, covering plan creation, updates, and client and provider plan assignments."
+---
+
+The service plans API manages the pricing plans available in SysCargo TMS. Plans define a `precio` (price) and a flag indicating whether they apply to providers (`prestatario: true`) or to clients (`prestatario: false`). Plans are then linked to specific services via the `plan-servicio-cliente` and `plan-servicio-prestatario` controllers, associating a plan with a service offering for a given actor type.
+
+---
+
+## Plans — /v1/planes
+
+The `PlanesController` extends `BaseControllerCRUD` and provides five operations for plan lifecycle management.
+
+### GET /v1/planes/all
+
+Retrieve all service plans.
+
+```bash
+curl https://api.syscargo.cu/v1/planes/all
+```
+
+**Response** `200 OK`
+
+```json
+[
+  {
+    "id": "plan-uuid-001",
+    "name": "Plan Básico",
+    "description": "Acceso básico al sistema",
+    "precio": 50.00,
+    "prestatario": false,
+    "isActive": true
+  },
+  {
+    "id": "plan-uuid-002",
+    "name": "Plan Transporte Pro",
+    "description": "Plan completo para prestatarios",
+    "precio": 150.00,
+    "prestatario": true,
+    "isActive": true
+  }
+]
+```
+
+---
+
+### POST /v1/planes
+
+Create a new service plan.
+
+**Request body** (`CreatePlanesDto`)
+
+<ParamField body="name" type="string" required>
+  Plan name.
+</ParamField>
+
+<ParamField body="description" type="string" required>
+  Plan description.
+</ParamField>
+
+<ParamField body="precio" type="number" required>
+  Plan price.
+</ParamField>
+
+<ParamField body="prestatario" type="boolean" required>
+  Set to `true` if this plan is for service providers (prestatarios); `false` if for clients.
+</ParamField>
+
+<ParamField body="isActive" type="boolean">
+  Whether the plan is active. Defaults to `true`.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/planes \
+  -H "Content-Type: application/json" \
+  -d '{
+    "name": "Plan Empresarial",
+    "description": "Plan para grandes volúmenes de carga",
+    "precio": 300.00,
+    "prestatario": false,
+    "isActive": true
+  }'
+```
+
+**Response** `201 Created` — returns the created plan object.
+
+---
+
+### PATCH /v1/planes
+
+Update an existing plan. Pass the plan `id` in the body along with any fields to update.
+
+**Request body** (`UpdatePlanesDto`) — partial of `CreatePlanesDto`
+
+<ParamField body="id" type="string (UUID)" required>
+  UUID of the plan to update.
+</ParamField>
+
+<ParamField body="name" type="string">
+  Updated plan name.
+</ParamField>
+
+<ParamField body="description" type="string">
+  Updated description.
+</ParamField>
+
+<ParamField body="precio" type="number">
+  Updated price.
+</ParamField>
+
+<ParamField body="prestatario" type="boolean">
+  Updated provider flag.
+</ParamField>
+
+```bash
+curl -X PATCH https://api.syscargo.cu/v1/planes \
+  -H "Content-Type: application/json" \
+  -d '{
+    "id": "plan-uuid-001",
+    "precio": 75.00,
+    "description": "Plan básico actualizado con nuevas funciones"
+  }'
+```
+
+---
+
+### DELETE /v1/planes
+
+Soft-delete a plan. The plan is marked as inactive rather than removed from the database.
+
+**Request body** (`DeleteDto`)
+
+<ParamField body="id" type="string (UUID)" required>
+  UUID of the plan to delete.
+</ParamField>
+
+```bash
+curl -X DELETE https://api.syscargo.cu/v1/planes \
+  -H "Content-Type: application/json" \
+  -d '{ "id": "plan-uuid-001" }'
+```
+
+---
+
+### PUT /v1/planes/active
+
+Re-activate a previously soft-deleted plan.
+
+**Request body** (`DeleteDto`)
+
+<ParamField body="id" type="string (UUID)" required>
+  UUID of the plan to activate.
+</ParamField>
+
+```bash
+curl -X PUT https://api.syscargo.cu/v1/planes/active \
+  -H "Content-Type: application/json" \
+  -d '{ "id": "plan-uuid-001" }'
+```
+
+---
+
+## Plan entity fields
+
+The `Planes` entity persists the following columns:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | UUID | Auto-generated primary key |
+| `name` | string | Plan name (from `BasicInformationEntity`) |
+| `description` | string | Plan description |
+| `precio` | number | Plan price |
+| `prestatario` | boolean | `true` = provider plan; `false` = client plan |
+| `isActive` | boolean | Soft-delete flag |
+
+---
+
+## Client plan service assignments — /v1/plan-servicio-cliente
+
+Links a service (`servicio_id`) to a plan (`plan_id`) for client users. Inherits full CRUD from `BaseControllerCRUD`.
+
+### POST /v1/plan-servicio-cliente
+
+Create a new client plan–service association.
+
+**Request body** (`CreatePlanServicioClienteDto`)
+
+<ParamField body="servicio_id" type="string (UUID)" required>
+  UUID of the service to link.
+</ParamField>
+
+<ParamField body="plan_id" type="string (UUID)" required>
+  UUID of the plan to associate with the service.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/plan-servicio-cliente \
+  -H "Content-Type: application/json" \
+  -d '{
+    "servicio_id": "servicio-uuid-001",
+    "plan_id": "plan-uuid-001"
+  }'
+```
+
+---
+
+### GET /v1/plan-servicio-cliente/all
+
+Retrieve all client plan–service associations.
+
+```bash
+curl https://api.syscargo.cu/v1/plan-servicio-cliente/all
+```
+
+---
+
+### PATCH /v1/plan-servicio-cliente
+
+Update a client plan–service association. Pass the record `id` with the fields to update.
+
+---
+
+### DELETE /v1/plan-servicio-cliente
+
+Soft-delete a client plan–service association. Pass `id` in the request body.
+
+---
+
+### PUT /v1/plan-servicio-cliente/active
+
+Re-activate a soft-deleted client plan–service record.
+
+---
+
+## Provider plan service assignments — /v1/plan-servicio-prestatario
+
+Links a service (`servicio_id`) to a plan (`planes_id`) for provider users. Inherits full CRUD from `BaseControllerCRUD`.
+
+### POST /v1/plan-servicio-prestatario
+
+Create a new provider plan–service association.
+
+**Request body** (`CreatePlanServicioPrestatarioDto`)
+
+<ParamField body="planes_id" type="string (UUID)" required>
+  UUID of the plan.
+</ParamField>
+
+<ParamField body="servicio_id" type="string (UUID)" required>
+  UUID of the service to associate.
+</ParamField>
+
+```bash
+curl -X POST https://api.syscargo.cu/v1/plan-servicio-prestatario \
+  -H "Content-Type: application/json" \
+  -d '{
+    "planes_id": "plan-uuid-002",
+    "servicio_id": "servicio-uuid-003"
+  }'
+```
+
+---
+
+### GET /v1/plan-servicio-prestatario/all
+
+Retrieve all provider plan–service associations.
+
+```bash
+curl https://api.syscargo.cu/v1/plan-servicio-prestatario/all
+```
+
+---
+
+### PATCH /v1/plan-servicio-prestatario
+
+Update a provider plan–service association.
+
+---
+
+### DELETE /v1/plan-servicio-prestatario
+
+Soft-delete a provider plan–service association.
+
+---
+
+### PUT /v1/plan-servicio-prestatario/active
+
+Re-activate a provider plan–service record.
+
+---
+
+## Error reference
+
+| Status | Meaning |
+|--------|---------|
+| `200 OK` | Request succeeded |
+| `201 Created` | Plan or association created |
+| `400 Bad Request` | Validation error (e.g. missing required fields) |
+| `404 Not Found` | Plan or service UUID not found |

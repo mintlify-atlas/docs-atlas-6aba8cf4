@@ -1,0 +1,174 @@
+---
+title: "Provider proposals: cargo bidding and assignment flow"
+description: "How logistics providers submit competitive proposals for cargo orders in SysCargo TMS, and how admins and clients accept, confirm, or reject them."
+---
+
+The proposal system is the mechanism through which logistics providers (Prestatarios) bid on available cargo orders. Once an admin publishes a cargo order (it enters `propuestas_pendientes` status), providers can browse unassigned orders and submit proposals. Admins and clients then review those proposals, accept the best fit, and confirm the assignment — at which point the chosen provider becomes responsible for fulfilling the shipment.
+
+## Proposal workflow
+
+<Steps>
+  <Step title="Admin creates a cargo order">
+    An administrator (or client) creates a `Carga` record via `POST /v1/carga`. On creation the order's `estado` is set to `propuestas_pendientes`, signalling to all Prestatario users that the order is open for bidding.
+  </Step>
+  <Step title="Provider browses available orders">
+    Prestatario users log in to the admin panel and navigate to `/comercializacion/ordenes/listrordenesPrestatario` (the **Propuestas de cargas** view). This list shows all orders that are accepting proposals.
+  </Step>
+  <Step title="Provider submits a proposal">
+    The provider calls `POST /v1/proposals` with a `CreateProposalDto`. At least one of `cargaId` or `peticionId` must be supplied, along with the `prestatarioId` and an optional `message`. An optional `vehicle` object can describe the vehicle being offered.
+
+    ```http
+    POST /v1/proposals
+    Authorization: Bearer <token>
+    Content-Type: application/json
+
+    {
+      "cargaId": "uuid-of-the-carga",
+      "prestatarioId": "uuid-of-the-prestatario",
+      "message": "Disponemos de vehículo refrigerado para esta ruta",
+      "vehicle": { "plate": "ABC-123", "type": "Camión 5T" }
+    }
+    ```
+
+    The new proposal is created with `status: "pending"` and linked to the `Carga` record.
+  </Step>
+  <Step title="Admin or client reviews proposals">
+    Open proposals for a given cargo order are listed at `GET /v1/proposals?cargaId=<uuid>`. Admins can also view all proposals in the admin panel at `/comercializacion/propuestas` (the **Lista de Propuestas de cargas Admin** view). Filtering by `prestatarioId` or `status` is supported.
+  </Step>
+  <Step title="Admin or client accepts a proposal">
+    Accepting a proposal calls `POST /v1/proposals/:id/accept`. Internally this sets the proposal `status` to `"accepted"` and advances the parent `Carga` to `propuesta_aceptada`. All other pending proposals on the same cargo are automatically rejected.
+  </Step>
+  <Step title="Assignment is confirmed">
+    Calling `POST /v1/proposals/:id/confirm` finalises the assignment. The `Carga.assignedPrestatario` field is populated with the winning provider and the order advances to `asignado`. The proposal status moves to `"confirmed"`.
+  </Step>
+</Steps>
+
+## Proposal entity
+
+The `Proposal` entity (table `proposal`) carries the following key fields:
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `uuid` | Primary key |
+| `carga` | `Carga` (nullable, eager) | The cargo order this proposal is for |
+| `peticion` | `Peticion` (nullable, eager) | Alternative: a service request (petition) |
+| `prestatario` | `Prestatario` (eager) | The provider making the proposal |
+| `proposer` | `User` (nullable, eager) | The user account that submitted the proposal |
+| `status` | `ProposalStatus` | Current status: `pending`, `accepted`, `rejected`, `confirmed`, `cancelled` |
+| `message` | `text` (nullable) | Free-text message from the provider |
+| `assignedVehicle` | `json` (nullable) | Vehicle details offered with the proposal |
+| `carta_generated` | `boolean` | Whether the transport charter (carta porte) has been generated |
+| `createdAt` | `timestamp` | Proposal creation time |
+
+### Proposal status values
+
+```typescript
+export type ProposalStatus =
+  | 'pending'
+  | 'accepted'
+  | 'rejected'
+  | 'confirmed'
+  | 'cancelled';
+```
+
+## Proposal types
+
+SysCargo TMS supports two distinct proposal contexts:
+
+<Tabs>
+  <Tab title="proposals_alquiler">
+    **Warehouse rental proposals** — Providers submit proposals in response to `Peticion` (service request) records, such as warehouse rental or storage requests. These proposals have `peticionId` set and `cargaId` null. The admin panel view at `/solicitudes/lista-propuestas-solicitudes` (**Solicitudes de alquiler de almacén**) manages this flow.
+
+    ```http
+    POST /v1/proposals
+    Content-Type: application/json
+
+    {
+      "peticionId": "uuid-of-the-peticion",
+      "prestatarioId": "uuid-of-the-prestatario",
+      "message": "Almacén climatizado disponible en La Habana"
+    }
+    ```
+  </Tab>
+  <Tab title="proposals_services">
+    **Cargo transport proposals** — Providers submit proposals in response to published `Carga` orders. These proposals have `cargaId` set and may optionally include a vehicle. The Prestatario panel at `/prestatario/services/:serviceKey/proposals` lists all transport proposals grouped by service key.
+
+    ```http
+    POST /v1/proposals
+    Content-Type: application/json
+
+    {
+      "cargaId": "uuid-of-the-carga",
+      "prestatarioId": "uuid-of-the-prestatario",
+      "message": "Flota disponible para ruta Habana–Santiago",
+      "vehicle": { "plate": "CU-4421", "capacity": "10T" }
+    }
+    ```
+  </Tab>
+</Tabs>
+
+## The Prestatario role
+
+A **Prestatario** (service provider) is a company or individual registered in the system that offers logistics services. Key characteristics:
+
+- Prestatarios log in to the same admin panel but see a filtered view — primarily their own proposals and available orders.
+- On first login, the router redirects Prestatario users to `/comercializacion/ordenes/listrordenesPrestatario` instead of the admin order list.
+- Prestatarios can manage their service-specific proposals via `/prestatario/services/:serviceKey/proposals`, where `serviceKey` identifies the service category.
+- Only after a proposal reaches `"confirmed"` status does the `Carga.assignedPrestatario` field reflect the Prestatario, granting them operational access to the shipment.
+
+<Tip>
+  Generating a carta porte (transport charter) for a confirmed proposal is a separate step. Call `POST /v1/proposals/:id/carta-generated` to mark the document as produced. The `carta_generated` boolean on the `Proposal` record will then be `true`.
+</Tip>
+
+## Admin panel proposal routes
+
+| Route | View | Purpose |
+|---|---|---|
+| `/comercializacion/propuestas` | `ListaPropuestasAdmin` | Admin view of all proposals across all cargo orders |
+| `/comercializacion/ordenes/listrordenesPrestatario` | `Listorden` (Prestatario) | Provider view of open orders available for bidding |
+| `/prestatario/services/:serviceKey/proposals` | `ServiceProposalsList` | Provider proposals filtered by service type |
+| `/solicitudes/lista-propuestas-solicitudes` | `ListaPropuestasSolicitudes` | Warehouse/alquiler proposals management |
+
+## API quick reference
+
+<Accordion title="POST /v1/proposals — Create proposal">
+  Creates a new proposal. Requires at least `cargaId` or `peticionId`, plus `prestatarioId`.
+
+  ```json
+  {
+    "cargaId": "string (UUID, optional)",
+    "peticionId": "string (UUID, optional)",
+    "prestatarioId": "string (UUID, required)",
+    "message": "string (optional)"
+  }
+  ```
+</Accordion>
+
+<Accordion title="GET /v1/proposals — List proposals">
+  Returns proposals accessible to the authenticated user. Supports query params: `cargaId`, `prestatarioId`, `status`, `limit`, `offset`.
+</Accordion>
+
+<Accordion title="POST /v1/proposals/:id/accept — Accept proposal">
+  Accepts the proposal and moves the parent cargo to `propuesta_aceptada`. Rejects all sibling proposals automatically.
+</Accordion>
+
+<Accordion title="POST /v1/proposals/:id/reject — Reject proposal">
+  Rejects a single proposal without affecting the parent cargo status.
+</Accordion>
+
+<Accordion title="POST /v1/proposals/:id/confirm — Confirm assignment">
+  Confirms the accepted proposal, sets `Carga.assignedPrestatario`, and advances the cargo to `asignado`.
+</Accordion>
+
+<Accordion title="POST /v1/proposals/:id/cancel — Cancel proposal">
+  Cancels a proposal. Can be used by the provider to withdraw their bid.
+</Accordion>
+
+<CardGroup cols={2}>
+  <Card title="Proposals API" icon="code" href="/api/proposals">
+    Full REST endpoint reference for the proposals module.
+  </Card>
+  <Card title="Shipment Tracking" icon="route" href="/features/shipment-tracking">
+    See how proposal acceptance drives status transitions in the cargo lifecycle.
+  </Card>
+</CardGroup>

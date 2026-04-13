@@ -1,0 +1,141 @@
+---
+title: "Service plans: subscriptions for clients and providers"
+description: "How SysCargo TMS manages tiered service plan subscriptions for cargo clients and logistics providers, with plan selection, reservations, and status lifecycle."
+---
+
+SysCargo TMS offers a tiered subscription model for two distinct user groups: cargo clients who want to ship goods, and logistics providers (Prestatarios) who want to list their services on the platform. Plans are defined in the `Planes` entity and surfaced to clients through the `/plans` route in the client portal. Reservations — booked via the `/reservar` route — tie a client or provider to a specific plan and progress through their own status lifecycle.
+
+## The Planes entity
+
+Plans are stored in the `planes` table. Each plan extends `BasicInformationEntity` (which provides `id`, `name`, `description`, and soft-delete fields) and adds two fields specific to SysCargo:
+
+```typescript
+@Entity('planes')
+export class Planes extends BasicInformationEntity {
+  @Column()
+  precio: number;   // Monthly subscription price
+
+  @Column()
+  prestatario: boolean; // true = provider plan, false = client plan
+}
+```
+
+The `prestatario` boolean is the discriminator that separates client-facing plans from provider-facing plans.
+
+## Plan types
+
+<Tabs>
+  <Tab title="plan-servicio-cliente">
+    **Client service plans** — These plans are intended for cargo shippers (`prestatario: false`). They are displayed on the public `/plans` page of the client portal (`Planes.vue`). The three tiers shown in the UI are:
+
+    | Plan | Price | Key features |
+    |---|---|---|
+    | Básico | $60 / month | 1 warehouse, custom business rules, real-time rate comparison |
+    | Estándar | $100 / month | All Básico features + 100 cargo shipments |
+    | Premium | $160 / month | All Estándar features + 24/7 support |
+
+    When a client clicks **ELIGE ESTE PLAN**, the `choosePlan()` handler is invoked, and the client is directed to the `/reservar` route to complete the reservation.
+  </Tab>
+  <Tab title="plan-servicio-prestatario">
+    **Provider service plans** — These plans are for logistics providers (`prestatario: true`). They govern how many cargo proposals a provider can submit and which platform features are available to them. They are managed exclusively through the admin panel using the `PATCH /planes` and `POST /planes` endpoints.
+  </Tab>
+</Tabs>
+
+## Client portal: /plans
+
+The `/plans` route renders the `Planes.vue` component. It fetches all plans from the backend and renders them as price cards. Each card displays:
+
+- Plan name (`plan.name`)
+- Monthly price (`plan.price`) in USD
+- A feature checklist (enabled/disabled state per feature)
+- A **ELIGE ESTE PLAN** call-to-action button
+
+<Note>
+  The feature list displayed in the client portal (`Planes.vue`) is currently frontend-static. The canonical plan definition (price and type) lives in the `Planes` entity in the backend database; plan features displayed in the UI should be kept in sync with backend configuration.
+</Note>
+
+## Reservations: /reservar
+
+The `/reservar` route renders `Reservar.vue`, which wraps the `FormReserva` component together with four transport-mode summary cards (truck, plane, train, ship). Each card shows Destino, Tipo de Transporte, Precio Estimado, Origen, Distancia a recorrer, and Características, giving the client a preview of available services before committing.
+
+Submitting the `FormReserva` creates a `Reserva` record via `POST /v1/reserva`. A reservation links a client (or provider) to a chosen plan and a transport mode, and includes origin, destination, and estimated price fields.
+
+## Reservation status lifecycle
+
+The `ReservaController` exposes three state-change endpoints that cover the operational phases of a reservation:
+
+<Steps>
+  <Step title="producido — Produced / Issued">
+    Call `PATCH /v1/reserva/producido` with a `ProducidoReservaDto` to mark a reservation as produced. This is the first operational state after the initial booking — it confirms that the service order has been issued to the provider.
+
+    ```http
+    PATCH /v1/reserva/producido
+    Content-Type: application/json
+
+    { "id": "uuid-of-the-reserva" }
+    ```
+  </Step>
+  <Step title="embarcado — Shipped / Embarked">
+    Call `PATCH /v1/reserva/embarcado` with an `EmbarcadoReservaDto` to record that the cargo covered by the reservation has been loaded and shipped.
+
+    ```http
+    PATCH /v1/reserva/embarcado
+    Content-Type: application/json
+
+    { "id": "uuid-of-the-reserva" }
+    ```
+  </Step>
+  <Step title="chage-state — Custom state change">
+    Call `PATCH /v1/reserva/chage-state` with a `ChangeStateDto` for arbitrary status transitions not covered by the named endpoints above.
+
+    ```http
+    PATCH /v1/reserva/chage-state
+    Content-Type: application/json
+
+    { "id": "uuid-of-the-reserva", "state": "target-state" }
+    ```
+  </Step>
+</Steps>
+
+<Info>
+  The `chage-state` endpoint name reflects the original source code spelling (note the single `n`). Use exactly this path when calling the API.
+</Info>
+
+## Plans API
+
+The `PlanesController` exposes standard CRUD operations under `/v1/planes`:
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/v1/planes/all` | List all plans (clients and providers) |
+| `POST` | `/v1/planes` | Create a new plan |
+| `PATCH` | `/v1/planes` | Update an existing plan |
+| `DELETE` | `/v1/planes` | Soft-delete a plan |
+| `PUT` | `/v1/planes/active` | Restore a previously deleted plan |
+
+All mutation endpoints accept a DTO body (`CreatePlanesDto` / `UpdatePlanesDto`) that maps to the `Planes` entity fields.
+
+## How reservations connect to plans
+
+The relationship between plans and reservations:
+
+1. Plans (`Planes`) define what service package is available and at what price.
+2. A client browses plans at `/plans` and selects one.
+3. The client fills in the reservation form at `/reservar` (origin, destination, transport type).
+4. `POST /v1/reserva` creates a `Reserva` record that references the selected plan and the client.
+5. The reservation progresses through `producido → embarcado` as the service is fulfilled.
+
+<CardGroup cols={2}>
+  <Card title="Service Plans API" icon="code" href="/api/service-plans">
+    Full REST reference for the planes and reserva endpoints.
+  </Card>
+  <Card title="Roles: Client" icon="user" href="/roles/client">
+    Understand what client users can see and do within the portal, including plan selection and order creation.
+  </Card>
+  <Card title="Roles: Provider" icon="truck" href="/roles/provider">
+    How Prestatario accounts interact with provider-facing plans and proposal workflows.
+  </Card>
+  <Card title="Reservations API" icon="calendar" href="/api/reservations">
+    Detailed reference for creating and managing reservation records.
+  </Card>
+</CardGroup>

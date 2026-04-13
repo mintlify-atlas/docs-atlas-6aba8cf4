@@ -1,0 +1,200 @@
+---
+title: "Provider (Prestatario) role: proposals and services"
+description: "How Prestatarios use SysCargo TMS to bid on cargo orders, manage service solicitudes, and track assignments for transport, rental, GPS, and workshop services."
+---
+
+Providers — called **Prestatarios** in the system — are the third role in SysCargo TMS. They are logistics service companies or individuals who offer transport capacity, warehouse space, GPS tracking, accommodation, or workshop services. After signing in, the router detects `role === "Prestatario"` in the `userData` cookie and redirects to `/comercializacion/ordenes/listrordenesPrestatario`, where providers see the cargo orders that have been opened to proposals.
+
+<Info>
+  The term "Prestatario" is used throughout the backend codebase, database schema, and API. In English-facing documentation and UI, the equivalent term is "Provider" or "Service Provider".
+</Info>
+
+## Default landing: proposals list
+
+The provider's entry point is the proposals list, rendered by `views/prestatario/Listorden.vue`:
+
+```
+/comercializacion/ordenes/listrordenesPrestatario
+```
+
+This view shows cargo orders that are in a state accepting proposals, allowing the provider to evaluate opportunities and submit bids.
+
+## Service-specific routes (`/prestatario/services/:serviceKey/*`)
+
+Providers can also manage solicitudes and proposals scoped to specific service types. The `:serviceKey` path parameter is dynamic and routes the provider to service-specific data. The router defaults a bare `/prestatario/services/:serviceKey` path to the proposals sub-route.
+
+```typescript
+// tms-front-admin/src/router/index.ts
+{
+  path: "/prestatario/services/:serviceKey",
+  props: (route) => ({ serviceKey: route.params.serviceKey }),
+  children: [
+    {
+      path: "solicitudes",
+      name: "PrestatarioServiceSolicitudes",
+      component: () => import("@/views/prestatario/services/ServiceSolicitudesList.vue"),
+    },
+    {
+      path: "solicitudes/create",
+      name: "PrestatarioServiceCrearSolicitud",
+      component: () => import("@/views/prestatario/services/ServiceSolicitudForm.vue"),
+      props: (route) => ({ serviceKey: route.params.serviceKey, mode: "create" }),
+    },
+    {
+      path: "proposals",
+      name: "PrestatarioServiceProposals",
+      component: () => import("@/views/prestatario/services/ServiceProposalsList.vue"),
+    },
+    {
+      path: "",
+      redirect: (to) => ({
+        name: "PrestatarioServiceProposals",
+        params: { serviceKey: to.params.serviceKey },
+      }),
+    },
+  ],
+}
+```
+
+### The `serviceKey` parameter
+
+`serviceKey` is a string that identifies the service vertical. The backend enforces an allowlist of valid keys:
+
+```typescript
+// tms-backend/src/prestatario/prestatario.controller.ts
+const ALLOWED_SERVICE_KEYS = ['alojamiento', 'gps', 'talleres'] as const;
+```
+
+| `serviceKey` | Service type |
+|---|---|
+| `alojamiento` | Accommodation / lodging services |
+| `gps` | GPS tracking and fleet monitoring |
+| `talleres` | Vehicle workshops and maintenance |
+
+Passing an unknown `serviceKey` to `GET /prestatario/service/:key` returns a `400 Bad Request`.
+
+## Provider route inventory
+
+<Steps>
+  <Step title="View all available proposals">
+    `/comercializacion/ordenes/listrordenesPrestatario` — Default landing. Lists cargo orders open to proposals filtered for the provider's service type.
+  </Step>
+  <Step title="Browse service-specific solicitudes">
+    `/prestatario/services/:serviceKey/solicitudes` — Lists all solicitudes associated with the provider under the given service type. Rendered by `ServiceSolicitudesList.vue`.
+  </Step>
+  <Step title="Create a solicitud">
+    `/prestatario/services/:serviceKey/solicitudes/create` — Form to submit a new solicitud for the given service key. The component receives `serviceKey` and `mode: "create"` as props. Rendered by `ServiceSolicitudForm.vue`.
+  </Step>
+  <Step title="View service proposals">
+    `/prestatario/services/:serviceKey/proposals` — Lists proposals the provider has submitted for the specified service type. Rendered by `ServiceProposalsList.vue`. This is also the default redirect for `/prestatario/services/:serviceKey`.
+  </Step>
+  <Step title="View warehouse rental solicitudes (admin panel)">
+    `/solicitudes/lista-propuestas-solicitudes` — Lists warehouse rental solicitudes (`proposals_alquiler`) via `ListaPropuestasSolicitudes.vue`. Used for the `alquiler` flow.
+  </Step>
+</Steps>
+
+## Proposals and solicitudes model
+
+Providers participate in two closely related flows:
+
+<Tabs>
+  <Tab title="Cargo proposals">
+    A **proposal** is a bid submitted by a provider against an open cargo order. Providers see available cargo orders on the default landing view and submit competitive proposals that an administrator can accept.
+
+    The `proposals_alquiler` and `proposals_services` patterns distinguish between warehouse/space rental proposals and general service proposals respectively. Both are accessible through the service-key-scoped routes.
+  </Tab>
+  <Tab title="Service solicitudes">
+    A **solicitud** is a provider-initiated request to offer capacity for a specific service (accommodation, GPS, or workshop). Solicitudes are reviewed by administrators or matched to incoming client requests.
+
+    The solicitud form at `/prestatario/services/:serviceKey/solicitudes/create` is pre-populated with the `serviceKey`, so the provider only fills in capacity-specific fields relevant to that service.
+  </Tab>
+</Tabs>
+
+## Backend API
+
+The `prestatario` module exposes the following endpoints (all protected by `JwtGuard` + Bearer token):
+
+```
+GET  /prestatario/all              — List all providers (admin)
+GET  /prestatario/service/:key     — List providers offering a specific service (alojamiento|gps|talleres)
+GET  /prestatario/search           — Search providers by tipoCarga, weight, volume, and transport mode (via)
+GET  /prestatario/match-space      — Find providers with matching available square metres and height
+GET  /prestatario/match-alojamiento — Find providers matching room and person capacity requirements
+GET  /prestatario/match-taller     — Find workshop providers matching a list of service types
+GET  /prestatario/match-gps        — Find GPS providers with sufficient available devices
+GET  /prestatario/:id              — Get a single provider by UUID
+GET  /prestatario/user/:userId     — Get a provider by their user ID
+POST /prestatario                  — Create a provider profile
+PUT  /prestatario/:id              — Update a provider profile
+DELETE /prestatario/:id            — Delete a provider profile
+```
+
+### Provider entity fields
+
+The `Prestatario` entity holds rich capacity data across all supported service verticals:
+
+<Accordion title="Transport / cargo fields">
+
+| Field | Type | Description |
+|---|---|---|
+| `tipoCarga` | `enum` | Cargo type: `Seco`, `Refrigerado`, `Carga general` |
+| `contenedor` | `enum` | Container size: `20`, `40` |
+| `maxWeight` | `numeric` | Maximum cargo weight capacity |
+| `maxVolume` | `numeric` | Maximum cargo volume capacity |
+| `servicios` | `ViaMode[]` | Supported transport modes (air, land, sea, rail) |
+| `transportes` | `jsonb[]` | List of vehicles with driver name, plate, and type |
+| `ayudantes` | `jsonb[]` | List of assistants with name, surname, and ID |
+| `licencia` | `jsonb` | Driver licence number, category, and expiry date |
+| `cargasEspeciales` | `string[]` | Special cargo capabilities |
+| `rating` | `float` | Provider rating score |
+| `conditions` | `text` | Free-text service conditions |
+
+</Accordion>
+
+<Accordion title="Warehouse rental (alquiler) fields">
+
+| Field | Type | Description |
+|---|---|---|
+| `metrosDisponiblesAlquiler` | `numeric` | Available square metres for rental |
+| `alturaMAlquiler` | `numeric` | Available ceiling height in metres |
+| `serviciosPrestAlquiler` | `string[]` | Additional services offered (e.g. cold storage, security) |
+
+</Accordion>
+
+<Accordion title="Workshop (talleres) fields">
+
+| Field | Type | Description |
+|---|---|---|
+| `talleresNumTecnicos` | `numeric` | Number of available technicians |
+| `talleresHorario` | `text` | Operating hours |
+| `talleresServicios` | `string[]` | Service types offered (e.g. maintenance, diagnostics) |
+| `talleresCapacidadVehiculos` | `numeric` | Number of vehicles the workshop can handle simultaneously |
+
+</Accordion>
+
+<Accordion title="GPS service fields">
+
+| Field | Type | Description |
+|---|---|---|
+| `gpsProviders` | `string[]` | GPS hardware/software providers used |
+| `gpsDevicesAvailable` | `numeric` | Number of GPS devices available for deployment |
+| `gpsPlans` | `text` | Description of monitoring plans offered |
+| `gpsIntegrationApi` | `boolean` | Whether an API integration is available |
+
+</Accordion>
+
+<Accordion title="Accommodation (alojamiento) fields">
+
+| Field | Type | Description |
+|---|---|---|
+| `habitacionesDisponibles` | `numeric` | Number of available rooms |
+| `capacidadPersonas` | `numeric` | Total person capacity |
+| `precioNochePromedio` | `numeric` | Average nightly rate |
+| `tipoHabitaciones` | `string[]` | Room types offered |
+| `serviciosIncluidosAlojamiento` | `string[]` | Included services (e.g. breakfast, parking) |
+
+</Accordion>
+
+<Warning>
+  Provider profiles are linked to a user via a unique `OneToOne` relation. Creating a second `Prestatario` record for the same `User` will fail with a unique-index violation. Use `PUT /prestatario/:id` to update an existing profile.
+</Warning>
